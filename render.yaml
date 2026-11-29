@@ -93,9 +93,9 @@ services:
       - key: ENABLE_TABLE_SERVICE
         value: "false"
       - key: ENABLE_DELIVERY
-        value: "false"
+        value: "true"
       - key: ENABLE_PUBLIC_ORDERS
-        value: "false"
+        value: "true"
       # Controles anti-abuso del portal público (activos cuando ENABLE_PUBLIC_ORDERS=true)
       - key: PUBLIC_ORDERS_MAX_PENDIENTES_POR_TELEFONO
         value: "2"

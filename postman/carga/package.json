@@ -6,6 +6,7 @@
   "scripts": {
     "preparar": "node preparar.js",
     "carga": "node ejecutar.js",
+    "carga:prod": "node carga-produccion.js",
     "analizar": "node analizar.js"
   },
   "dependencies": {
