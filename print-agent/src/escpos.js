@@ -261,19 +261,20 @@ function generarEscPosFacturaDoble(ticket, opciones = {}) {
   return Buffer.concat([primera, segunda]);
 }
 
-function generarEscPosComandaCocina(ticket, opciones = {}) {
+function generarEscPosComanda(ticket, opciones = {}) {
   const columnas = Number(opciones.columnas) || 48;
   const esReimpresion = Boolean(opciones.esReimpresion);
+  const titulo = opciones.titulo || 'COMANDA COCINA';
   const comanda = ticket.comanda;
   if (!comanda) {
-    throw new Error('El ticket no contiene datos de comanda para cocina.');
+    throw new Error('El ticket no contiene datos de comanda.');
   }
 
-  // Cocina NUNCA incluye pulso de gaveta de efectivo
+  // Las comandas NUNCA incluyen pulso de gaveta de efectivo
   const chunks = [CMD.INIT, CMD.CODEPAGE_CP858];
 
   chunks.push(CMD.ALIGN_CENTER, CMD.BOLD_ON, CMD.SIZE_DOUBLE_WH);
-  chunks.push(linea('COMANDA COCINA'));
+  chunks.push(linea(titulo));
   chunks.push(CMD.SIZE_DOUBLE_H);
   chunks.push(linea(comanda.numeroComanda || ''));
   chunks.push(CMD.SIZE_NORMAL);
@@ -319,6 +320,61 @@ function generarEscPosComandaCocina(ticket, opciones = {}) {
 
   chunks.push(CMD.FEED_AND_PARTIAL_CUT);
   return Buffer.concat(chunks);
+}
+
+function generarEscPosComandaCocina(ticket, opciones = {}) {
+  return generarEscPosComanda(ticket, { ...opciones, titulo: 'COMANDA COCINA' });
+}
+
+function generarEscPosComandaMostrador(ticket, opciones = {}) {
+  return generarEscPosComanda(ticket, { ...opciones, titulo: 'COMANDA MOSTRADOR' });
+}
+
+/**
+ * Paquete completo en un solo envío (con corte automático tras cada hoja):
+ * 1. Factura del cliente (abre gaveta si aplica) -> corte
+ * 2. Comanda Cocina -> corte
+ * 3. Comanda Mostrador -> corte
+ * 4. Ticket de Entrega (solo si es domicilio y se solicita) -> corte
+ */
+function generarEscPosPaquete(ticket, opciones = {}) {
+  const partes = [];
+  const incluirFactura = opciones.incluirFactura !== false;
+  const incluirComandaCocina = opciones.incluirComandaCocina !== false && Boolean(ticket.comanda);
+  const incluirComandaMostrador = opciones.incluirComandaMostrador !== false && Boolean(ticket.comanda);
+  const incluirEntrega = Boolean(opciones.incluirEntrega && ticket.entrega);
+
+  if (incluirFactura) {
+    partes.push(
+      generarEscPosFactura(ticket, {
+        columnas: opciones.columnas,
+        abrirGaveta: Boolean(opciones.abrirGaveta),
+      }),
+    );
+  }
+  if (incluirComandaCocina) {
+    partes.push(
+      generarEscPosComandaCocina(ticket, {
+        columnas: opciones.columnas,
+        esReimpresion: Boolean(opciones.esReimpresion),
+      }),
+    );
+  }
+  if (incluirComandaMostrador) {
+    partes.push(
+      generarEscPosComandaMostrador(ticket, {
+        columnas: opciones.columnas,
+        esReimpresion: false,
+      }),
+    );
+  }
+  if (incluirEntrega) {
+    partes.push(generarEscPosEntrega(ticket, { columnas: opciones.columnas }));
+  }
+  if (partes.length === 0) {
+    throw new Error('No hay tickets seleccionados para imprimir en el paquete.');
+  }
+  return Buffer.concat(partes);
 }
 
 function generarEscPosEntrega(ticket, opciones = {}) {
@@ -399,7 +455,10 @@ module.exports = {
   encodeCp858,
   generarEscPosFactura,
   generarEscPosFacturaDoble,
+  generarEscPosComanda,
   generarEscPosComandaCocina,
+  generarEscPosComandaMostrador,
+  generarEscPosPaquete,
   generarEscPosEntrega,
   generarEscPosPrueba,
 };

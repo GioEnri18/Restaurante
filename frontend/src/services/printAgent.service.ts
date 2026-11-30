@@ -116,13 +116,17 @@ export const printAgentService = {
   },
 
   async imprimirTicket(params: {
-    destino: 'CAJA' | 'COCINA' | 'ENTREGA';
+    destino: 'CAJA' | 'COCINA' | 'COMANDA_MOSTRADOR' | 'PAQUETE' | 'ENTREGA';
     target: DestinoImpresoraConfig;
     ticket: TicketImprimibleModel;
     opciones?: {
       copias?: number;
       abrirGaveta?: boolean;
       esReimpresion?: boolean;
+      incluirFactura?: boolean;
+      incluirComandaCocina?: boolean;
+      incluirComandaMostrador?: boolean;
+      incluirEntrega?: boolean;
     };
   }): Promise<void> {
     const res = await fetchConTimeout(

@@ -1,8 +1,10 @@
 const http = require('node:http');
 const {
   generarEscPosComandaCocina,
+  generarEscPosComandaMostrador,
   generarEscPosEntrega,
   generarEscPosFacturaDoble,
+  generarEscPosPaquete,
   generarEscPosPrueba,
 } = require('./escpos');
 const { despacharBuffer, listarImpresorasWindows } = require('./transports');
@@ -107,6 +109,23 @@ async function manejarPrint(body) {
   } else if (destino === 'COCINA') {
     if (!ticket) throw new Error('Falta el objeto ticket para imprimir Comanda.');
     buffer = generarEscPosComandaCocina(ticket, {
+      esReimpresion: Boolean(opciones.esReimpresion),
+      columnas: opciones.columnas,
+    });
+  } else if (destino === 'COMANDA_MOSTRADOR') {
+    if (!ticket) throw new Error('Falta el objeto ticket para imprimir Comanda Mostrador.');
+    buffer = generarEscPosComandaMostrador(ticket, {
+      esReimpresion: Boolean(opciones.esReimpresion),
+      columnas: opciones.columnas,
+    });
+  } else if (destino === 'PAQUETE') {
+    if (!ticket) throw new Error('Falta el objeto ticket para imprimir el paquete de tickets.');
+    buffer = generarEscPosPaquete(ticket, {
+      incluirFactura: opciones.incluirFactura !== false,
+      incluirComandaCocina: opciones.incluirComandaCocina !== false,
+      incluirComandaMostrador: opciones.incluirComandaMostrador !== false,
+      incluirEntrega: Boolean(opciones.incluirEntrega),
+      abrirGaveta: Boolean(opciones.abrirGaveta),
       esReimpresion: Boolean(opciones.esReimpresion),
       columnas: opciones.columnas,
     });

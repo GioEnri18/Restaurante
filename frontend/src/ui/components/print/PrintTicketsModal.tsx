@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { createPortal, flushSync } from 'react-dom';
-import { Check, Lock, Printer, Settings2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Check, Printer, Settings2, X } from 'lucide-react';
 import { env } from '../../../config/env';
 import { TicketImprimibleModel } from '../../../models';
 import {
   ConfigImpresorasLocal,
   describirDestinoImpresora,
+  DestinoImpresoraConfig,
   guardarConfigImpresoras,
   ImpresoraWindowsInfo,
   leerConfigImpresoras,
@@ -24,26 +25,23 @@ interface PrintTicketsModalProps {
   onClose: () => void;
 }
 
-type BloqueImpresionId = 'CAJA' | 'COCINA' | 'ENTREGA';
-
 interface TicketHoja {
-  key: string;
+  key: 'factura-cliente' | 'comanda-cocina' | 'comanda-mostrador' | 'ticket-entrega';
   etiqueta: string;
   contenido: React.ReactNode;
 }
 
-interface BloqueImpresion {
-  id: BloqueImpresionId;
-  titulo: string;
-  subtitulo: string;
-  textoBoton: string;
-  /** Tarjeta única que se muestra en la vista previa del modal */
-  vistaPrevia: TicketHoja;
-  /** Hojas reales que se envían a la impresora térmica (cada una con corte) */
-  hojasImpresion: TicketHoja[];
+function sonDestinosIguales(
+  a: DestinoImpresoraConfig | null,
+  b: DestinoImpresoraConfig | null,
+): boolean {
+  if (!a || !b || a.tipo !== b.tipo) return false;
+  if (a.tipo === 'windows' && b.tipo === 'windows') return a.nombre === b.nombre;
+  if (a.tipo === 'tcp' && b.tipo === 'tcp') return a.host === b.host && a.port === b.port;
+  return false;
 }
 
-function renderFacturaContenido(ticket: TicketImprimibleModel, etiquetaCopia?: string) {
+function renderFacturaContenido(ticket: TicketImprimibleModel) {
   return (
     <>
       <div className="border-b border-dashed border-slate-500 pb-2 text-center">
@@ -55,7 +53,6 @@ function renderFacturaContenido(ticket: TicketImprimibleModel, etiquetaCopia?: s
           FACTURA {ticket.factura.numeroCompleto}
           {ticket.factura.reimpresionesCount > 0 && ` (COPIA #${ticket.factura.reimpresionesCount})`}
         </p>
-        {etiquetaCopia && <p className="text-xs font-bold uppercase">{etiquetaCopia}</p>}
         {ticket.factura.estado === 'ANULADA' && (
           <p className="mt-1 font-bold text-red-600">*** ANULADA ***</p>
         )}
@@ -146,6 +143,7 @@ function renderFacturaContenido(ticket: TicketImprimibleModel, etiquetaCopia?: s
 
 function renderComandaContenido(
   ticket: TicketImprimibleModel,
+  titulo: 'COMANDA COCINA' | 'COMANDA MOSTRADOR',
   esReimpresion: boolean,
 ) {
   if (!ticket.comanda) return null;
@@ -153,7 +151,7 @@ function renderComandaContenido(
   return (
     <>
       <div className="border-b-2 border-dashed border-slate-900 pb-2 text-center">
-        <p className="text-base font-black tracking-wide">COMANDA COCINA</p>
+        <p className="text-base font-black tracking-wide">{titulo}</p>
         <p className="mt-0.5 text-sm font-bold">{ticket.comanda.numeroComanda}</p>
         {esReimpresion && <p className="text-xs font-bold">REIMPRESIÓN</p>}
         <p className="mt-1 text-sm font-bold uppercase">
@@ -276,10 +274,11 @@ function renderEntregaContenido(ticket: TicketImprimibleModel) {
 }
 
 /**
- * Modal de vista previa e impresión térmica 80mm con bloques independientes por impresora:
- * - Bloque Caja: imprime 2 copias de la Factura (1. Cliente + corte -> 2. Copia Caja + corte) y abre gaveta
- * - Bloque Cocina (bloqueado hasta imprimir Caja): Comanda de cocina individual (corte, sin gaveta)
- * - Si print-agent local está activo y las impresoras fueron elegidas una vez, imprime directo sin diálogo del navegador
+ * Modal de vista previa e impresión térmica 80mm en un solo clic:
+ * 1. Factura del cliente (corte)
+ * 2. Comanda de cocina (corte)
+ * 3. Comanda de mostrador (corte)
+ * 4. Ticket de entrega (solo domicilio)
  */
 export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   ticket,
@@ -290,16 +289,14 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   onClose,
 }) => {
   const titleId = useId();
-  const firstPrintBtnRef = useRef<HTMLButtonElement>(null);
-  const cocinaPrintBtnRef = useRef<HTMLButtonElement>(null);
+  const printBtnRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const mouseDownOnBackdropRef = useRef(false);
 
-  const [bloqueActivoImpresion, setBloqueActivoImpresion] = useState<BloqueImpresionId | null>(null);
-  const [bloquesImpresos, setBloquesImpresos] = useState<Partial<Record<BloqueImpresionId, boolean>>>({});
-  const [imprimiendoBloque, setImprimiendoBloque] = useState<BloqueImpresionId | null>(null);
+  const [imprimiendo, setImprimiendo] = useState(false);
+  const [impreso, setImpreso] = useState(false);
   const [errorImpresion, setErrorImpresion] = useState<string | null>(null);
 
   // Estado del agente local de impresoras (guardado automático en localStorage)
@@ -329,11 +326,9 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
     }
   }, []);
 
-  // Reiniciar estado de impresión y detectar agente local al abrir el modal
   useEffect(() => {
-    setBloqueActivoImpresion(null);
-    setBloquesImpresos({});
-    setImprimiendoBloque(null);
+    setImprimiendo(false);
+    setImpreso(false);
     setErrorImpresion(null);
     if (ticket) {
       setConfigImpresoras(leerConfigImpresoras());
@@ -347,89 +342,142 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   };
 
   const mostrarComandaCocina = Boolean(ticket?.comanda && includeComanda);
+  // Comanda de mostrador acompaña siempre a la venta completa (Factura + Comanda)
+  const mostrarComandaMostrador = Boolean(ticket?.comanda && includeFactura && includeComanda);
   const mostrarEntrega = Boolean(ticket?.entrega && includeEntrega);
 
-  const bloques: BloqueImpresion[] = [];
+  const hojasOrdenadas: TicketHoja[] = [];
   if (ticket) {
     if (includeFactura) {
-      const imprimirDosCopiasFactura = Boolean(includeComanda);
-      const hojaCliente: TicketHoja = {
+      hojasOrdenadas.push({
         key: 'factura-cliente',
-        etiqueta: imprimirDosCopiasFactura ? 'Se imprime 2 veces (Cliente + Copia Caja)' : 'Factura del cliente',
+        etiqueta: '1 · Factura',
         contenido: renderFacturaContenido(ticket),
-      };
-      const hojasImpresion: TicketHoja[] = imprimirDosCopiasFactura
-        ? [
-            hojaCliente,
-            {
-              key: 'factura-caja',
-              etiqueta: 'Copia Caja',
-              contenido: renderFacturaContenido(ticket, 'COPIA CAJA'),
-            },
-          ]
-        : [hojaCliente];
-
-      bloques.push({
-        id: 'CAJA',
-        titulo: imprimirDosCopiasFactura ? 'Factura (2 copias · Caja)' : 'Factura del cliente',
-        subtitulo: imprimirDosCopiasFactura
-          ? '1. Factura cliente (corte) → 2. Copia caja (corte)'
-          : 'Comprobante para el cliente',
-        textoBoton: imprimirDosCopiasFactura ? 'Imprimir Factura (2 copias)' : 'Imprimir Factura',
-        vistaPrevia: hojaCliente,
-        hojasImpresion,
       });
     }
-
     if (mostrarComandaCocina) {
-      const hojaCocina: TicketHoja = {
+      hojasOrdenadas.push({
         key: 'comanda-cocina',
-        etiqueta: 'Comanda de cocina',
-        contenido: renderComandaContenido(ticket, !includeFactura),
-      };
-      bloques.push({
-        id: 'COCINA',
-        titulo: 'Comanda de cocina',
-        subtitulo: 'Impresión individual para cocina',
-        textoBoton: 'Imprimir Cocina',
-        vistaPrevia: hojaCocina,
-        hojasImpresion: [hojaCocina],
+        etiqueta: `${hojasOrdenadas.length + 1} · Comanda Cocina`,
+        contenido: renderComandaContenido(ticket, 'COMANDA COCINA', !includeFactura),
       });
     }
-
+    if (mostrarComandaMostrador) {
+      hojasOrdenadas.push({
+        key: 'comanda-mostrador',
+        etiqueta: `${hojasOrdenadas.length + 1} · Comanda Mostrador`,
+        contenido: renderComandaContenido(ticket, 'COMANDA MOSTRADOR', false),
+      });
+    }
     if (mostrarEntrega) {
-      const hojaEntrega: TicketHoja = {
+      hojasOrdenadas.push({
         key: 'ticket-entrega',
-        etiqueta: 'Ticket de entrega',
+        etiqueta: `${hojasOrdenadas.length + 1} · Ticket de entrega`,
         contenido: renderEntregaContenido(ticket),
-      };
-      bloques.push({
-        id: 'ENTREGA',
-        titulo: 'Entrega (1 ticket)',
-        subtitulo: 'Ticket de entrega para repartidor',
-        textoBoton: 'Imprimir Entrega',
-        vistaPrevia: hojaEntrega,
-        hojasImpresion: [hojaEntrega],
       });
     }
   }
 
-  const totalBloques = bloques.length;
-  const unicoBloqueId = totalBloques === 1 ? bloques[0].id : null;
+  const imprimirTodoUnClic = useCallback(async () => {
+    if (!ticket || hojasOrdenadas.length === 0) return;
+    setErrorImpresion(null);
 
-  // Auto-impresión únicamente cuando hay un solo bloque (reimpresiones); con Factura + Cocina el cajero elige cada botón
+    const targetCaja = agenteConectado ? configImpresoras.caja : null;
+    const targetCocina = agenteConectado ? configImpresoras.cocina : null;
+    const usarAgente = Boolean(agenteConectado && (targetCaja || targetCocina));
+
+    if (usarAgente) {
+      setImprimiendo(true);
+      try {
+        const debeAbrirGaveta =
+          includeFactura &&
+          (!configImpresoras.abrirGavetaSoloEfectivo || ticket.venta.metodoPago === 'EFECTIVO');
+
+        // Si las 2 impresoras son distintas y existen ambas, enruta Cocina a su impresora y el resto a Caja con 1 solo clic
+        const dosImpresorasDistintas =
+          Boolean(targetCaja && targetCocina) &&
+          !sonDestinosIguales(targetCaja, targetCocina) &&
+          mostrarComandaCocina &&
+          (includeFactura || mostrarComandaMostrador || mostrarEntrega);
+
+        if (dosImpresorasDistintas && targetCaja && targetCocina) {
+          await printAgentService.imprimirTicket({
+            destino: 'PAQUETE',
+            target: targetCaja,
+            ticket,
+            opciones: {
+              incluirFactura: includeFactura,
+              incluirComandaCocina: false,
+              incluirComandaMostrador: mostrarComandaMostrador,
+              incluirEntrega: mostrarEntrega,
+              abrirGaveta: debeAbrirGaveta,
+            },
+          });
+          await printAgentService.imprimirTicket({
+            destino: 'COCINA',
+            target: targetCocina,
+            ticket,
+            opciones: {
+              esReimpresion: !includeFactura,
+              abrirGaveta: false,
+            },
+          });
+        } else {
+          // Una sola impresora asignada: envía 1. Factura -> 2. Comanda Cocina -> 3. Comanda Mostrador en un solo envío con 3 cortes
+          const targetUnico =
+            (!includeFactura && mostrarComandaCocina && targetCocina) ||
+            targetCaja ||
+            targetCocina!;
+          await printAgentService.imprimirTicket({
+            destino: 'PAQUETE',
+            target: targetUnico,
+            ticket,
+            opciones: {
+              incluirFactura: includeFactura,
+              incluirComandaCocina: mostrarComandaCocina,
+              incluirComandaMostrador: mostrarComandaMostrador,
+              incluirEntrega: mostrarEntrega,
+              abrirGaveta: debeAbrirGaveta,
+              esReimpresion: !includeFactura,
+            },
+          });
+        }
+        setImpreso(true);
+      } catch (err) {
+        setErrorImpresion(
+          err instanceof Error
+            ? `${err.message} Verifica la conexión o abre "Impresoras" para ajustar.`
+            : 'No se pudo enviar a la impresora asignada.',
+        );
+      } finally {
+        setImprimiendo(false);
+      }
+      return;
+    }
+
+    // Impresión estándar del navegador: 1 solo clic imprime las 3 hojas en orden con corte entre páginas
+    window.print();
+    setImpreso(true);
+  }, [
+    ticket,
+    hojasOrdenadas.length,
+    agenteConectado,
+    configImpresoras,
+    includeFactura,
+    mostrarComandaCocina,
+    mostrarComandaMostrador,
+    mostrarEntrega,
+  ]);
+
+  // Auto-impresión solo si está activada en env y el agente local no está pendiente de detección
   useEffect(() => {
-    if (ticket && autoPrint && env.AUTO_PRINT_ENABLED && unicoBloqueId) {
+    if (ticket && autoPrint && env.AUTO_PRINT_ENABLED && !cargandoAgente && !impreso) {
       const timer = setTimeout(() => {
-        flushSync(() => {
-          setBloqueActivoImpresion(unicoBloqueId);
-        });
-        window.print();
-        setBloquesImpresos((prev) => ({ ...prev, [unicoBloqueId]: true }));
+        void imprimirTodoUnClic();
       }, 350);
       return () => clearTimeout(timer);
     }
-  }, [ticket, autoPrint, unicoBloqueId]);
+  }, [ticket, autoPrint, cargandoAgente, impreso, imprimirTodoUnClic]);
 
   useEffect(() => {
     if (!ticket) return;
@@ -439,7 +487,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
     document.body.style.overflow = 'hidden';
 
     const focusTimer = window.requestAnimationFrame(() => {
-      firstPrintBtnRef.current?.focus();
+      printBtnRef.current?.focus();
     });
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -478,76 +526,23 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
 
   if (!ticket) return null;
 
-  const tieneBloqueCaja = bloques.some((b) => b.id === 'CAJA');
+  const gridColsClass =
+    hojasOrdenadas.length >= 3
+      ? 'md:grid-cols-3'
+      : hojasOrdenadas.length === 2
+        ? 'md:grid-cols-2'
+        : 'grid-cols-1';
+  const modalWidthClass = hojasOrdenadas.length >= 3 ? 'max-w-5xl' : 'max-w-3xl';
 
-  const obtenerTargetParaBloque = (bloqueId: BloqueImpresionId) => {
-    if (bloqueId === 'COCINA') return configImpresoras.cocina;
-    return configImpresoras.caja;
-  };
-
-  const imprimirBloque = async (bloqueId: BloqueImpresionId) => {
-    if (bloqueId === 'COCINA' && tieneBloqueCaja && !bloquesImpresos.CAJA) {
-      return;
-    }
-    setErrorImpresion(null);
-
-    const targetDirecto = agenteConectado ? obtenerTargetParaBloque(bloqueId) : null;
-
-    if (targetDirecto) {
-      setImprimiendoBloque(bloqueId);
-      try {
-        const copiasFactura = bloqueId === 'CAJA' && includeComanda ? 2 : 1;
-        const debeAbrirGaveta =
-          bloqueId === 'CAJA' &&
-          (!configImpresoras.abrirGavetaSoloEfectivo || ticket.venta.metodoPago === 'EFECTIVO');
-
-        await printAgentService.imprimirTicket({
-          destino: bloqueId,
-          target: targetDirecto,
-          ticket,
-          opciones: {
-            copias: copiasFactura,
-            abrirGaveta: debeAbrirGaveta,
-            esReimpresion: bloqueId === 'COCINA' && !includeFactura,
-          },
-        });
-        setBloquesImpresos((prev) => ({ ...prev, [bloqueId]: true }));
-        if (bloqueId === 'CAJA') {
-          window.requestAnimationFrame(() => {
-            cocinaPrintBtnRef.current?.focus();
-          });
-        }
-      } catch (err) {
-        setErrorImpresion(
-          err instanceof Error
-            ? `${err.message} Verifica la conexión o abre "Impresoras" para ajustar.`
-            : 'No se pudo enviar a la impresora asignada.',
-        );
-      } finally {
-        setImprimiendoBloque(null);
-      }
-      return;
-    }
-
-    // Respaldo estándar del navegador cuando el agente local no está activo o el bloque no tiene impresora asignada
-    flushSync(() => {
-      setBloqueActivoImpresion(bloqueId);
-    });
-    window.print();
-    setBloquesImpresos((prev) => ({ ...prev, [bloqueId]: true }));
-    if (bloqueId === 'CAJA') {
-      window.requestAnimationFrame(() => {
-        cocinaPrintBtnRef.current?.focus();
-      });
-    }
-  };
-
-  // Si el usuario usa Ctrl+P sin pulsar un botón, se imprimen las hojas del primer bloque (o el último elegido)
-  const bloqueParaPortal =
-    bloques.find((b) => b.id === bloqueActivoImpresion) ?? bloques[0] ?? null;
-
-  const modalWidthClass = totalBloques >= 2 ? 'max-w-4xl' : 'max-w-xl';
-  const gridBloquesClass = totalBloques >= 2 ? 'md:grid-cols-2' : 'grid-cols-1';
+  const textoBotonPrincipal = imprimiendo
+    ? 'Imprimiendo...'
+    : hojasOrdenadas.length > 1
+      ? impreso
+        ? `Volver a imprimir (${hojasOrdenadas.length} tickets)`
+        : `Imprimir todo (${hojasOrdenadas.length} tickets)`
+      : impreso
+        ? 'Volver a imprimir'
+        : 'Imprimir ahora';
 
   return (
     <>
@@ -570,28 +565,55 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
           aria-labelledby={titleId}
           className={`flex max-h-[92vh] w-full ${modalWidthClass} flex-col overflow-hidden rounded-2xl bg-white shadow-2xl`}
         >
-          {/* Barra superior limpia sin botón general: acceso a configuración de impresoras + cerrar */}
-          <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          {/* Barra superior con 1 solo botón de impresión + configuración de impresoras */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
             <div>
-              <h3 id={titleId} className="text-lg font-bold text-slate-900">
-                {includeComanda
-                  ? includeFactura
-                    ? 'Factura y comanda de cocina'
-                    : `Reimpresión de comanda ${ticket.comanda?.numeroComanda ?? ''}`
-                  : `Reimpresión de factura ${ticket.factura.numeroCompleto}`}
-              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 id={titleId} className="text-lg font-bold text-slate-900">
+                  {includeComanda
+                    ? includeFactura
+                      ? 'Factura y comanda de cocina'
+                      : `Reimpresión de comanda ${ticket.comanda?.numeroComanda ?? ''}`
+                    : `Reimpresión de factura ${ticket.factura.numeroCompleto}`}
+                </h3>
+                {impreso && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    Impreso
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-600">
-                {totalBloques > 1
-                  ? 'Formato térmico 80 mm centrado · imprime cada bloque en su impresora sin cerrar esta ventana'
+                {hojasOrdenadas.length > 1
+                  ? `1 clic imprime con corte: ${hojasOrdenadas.map((h) => h.etiqueta).join(' → ')}`
                   : 'Formato centrado para impresora térmica de 80 mm'}
               </p>
+              {agenteConectado && (configImpresoras.caja || configImpresoras.cocina) && (
+                <p className="mt-0.5 text-[11px] font-bold text-emerald-700">
+                  Directo · Caja: {describirDestinoImpresora(configImpresoras.caja)}
+                  {configImpresoras.cocina
+                    ? ` · Cocina: ${describirDestinoImpresora(configImpresoras.cocina)}`
+                    : ''}
+                </p>
+              )}
             </div>
+
             <div className="flex items-center gap-2">
+              <button
+                ref={printBtnRef}
+                type="button"
+                disabled={imprimiendo}
+                onClick={() => void imprimirTodoUnClic()}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-brand-700 px-4 py-2 text-sm font-extrabold text-white shadow-sm transition hover:bg-brand-800 disabled:opacity-60"
+              >
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                {textoBotonPrincipal}
+              </button>
               <button
                 type="button"
                 onClick={() => setMostrarConfigImpresoras((v) => !v)}
                 aria-expanded={mostrarConfigImpresoras}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
                   mostrarConfigImpresoras
                     ? 'border-brand-300 bg-brand-50 text-brand-800'
                     : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
@@ -626,7 +648,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
             />
           )}
 
-          {/* Bloques independientes con botón de impresión propio arriba de cada uno */}
+          {/* Vista previa de las 3 hojas en orden */}
           <div className="overflow-y-auto bg-slate-100 p-5">
             {errorImpresion && (
               <div className="mb-4">
@@ -634,100 +656,27 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
               </div>
             )}
 
-            <div className={`mx-auto grid grid-cols-1 gap-5 ${gridBloquesClass}`}>
-              {bloques.map((bloque, idx) => {
-                const yaImpreso = Boolean(bloquesImpresos[bloque.id]);
-                const bloqueBloqueado = bloque.id === 'COCINA' && tieneBloqueCaja && !bloquesImpresos.CAJA;
-                const estaImprimiendo = imprimiendoBloque === bloque.id;
-                const destinoAsignado = obtenerTargetParaBloque(bloque.id);
-                const usandoDirecto = agenteConectado && Boolean(destinoAsignado);
-
-                return (
-                  <div
-                    key={bloque.id}
-                    className={`flex flex-col rounded-2xl border bg-white/90 p-4 shadow-sm transition ${
-                      bloqueBloqueado ? 'border-slate-200/80 opacity-65' : 'border-slate-200'
-                    }`}
-                  >
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="text-sm font-extrabold text-slate-900">{bloque.titulo}</h4>
-                          {yaImpreso && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
-                              <Check className="h-3 w-3" aria-hidden="true" />
-                              Impreso
-                            </span>
-                          )}
-                          {bloqueBloqueado && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                              <Lock className="h-3 w-3" aria-hidden="true" />
-                              Imprime Factura primero
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-500">{bloque.subtitulo}</p>
-                        {usandoDirecto && (
-                          <p className="mt-0.5 text-[11px] font-bold text-emerald-700">
-                            Impresora directa: {describirDestinoImpresora(destinoAsignado)}
-                          </p>
-                        )}
-                      </div>
-
-                      <button
-                        ref={
-                          bloque.id === 'COCINA'
-                            ? cocinaPrintBtnRef
-                            : idx === 0
-                              ? firstPrintBtnRef
-                              : undefined
-                        }
-                        type="button"
-                        disabled={bloqueBloqueado || estaImprimiendo}
-                        onClick={() => void imprimirBloque(bloque.id)}
-                        className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold shadow-sm transition ${
-                          bloqueBloqueado
-                            ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 shadow-none'
-                            : yaImpreso
-                              ? 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                              : 'bg-brand-700 text-white hover:bg-brand-800'
-                        }`}
-                      >
-                        {bloqueBloqueado ? (
-                          <Lock className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                          <Printer className="h-4 w-4" aria-hidden="true" />
-                        )}
-                        {estaImprimiendo
-                          ? 'Imprimiendo...'
-                          : yaImpreso
-                            ? `Volver a ${bloque.textoBoton.toLowerCase()}`
-                            : bloque.textoBoton}
-                      </button>
-                    </div>
-
-                    <div className="flex flex-col items-center gap-1.5">
-                      <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
-                        {bloque.vistaPrevia.etiqueta}
-                      </span>
-                      <div className="mx-auto w-full max-w-[300px] rounded-xl border border-slate-300 bg-white p-3.5 font-mono text-xs text-slate-900 shadow-sm">
-                        {bloque.vistaPrevia.contenido}
-                      </div>
-                    </div>
+            <div className={`mx-auto grid grid-cols-1 gap-5 ${gridColsClass}`}>
+              {hojasOrdenadas.map((hoja) => (
+                <div key={hoja.key} className="flex flex-col items-center gap-2">
+                  <span className="rounded-full bg-slate-200 px-3 py-0.5 text-[11px] font-bold text-slate-700">
+                    {hoja.etiqueta}
+                  </span>
+                  <div className="mx-auto w-full max-w-[300px] rounded-xl border border-slate-300 bg-white p-4 font-mono text-xs text-slate-900 shadow-sm">
+                    {hoja.contenido}
                   </div>
-                );
-              })}
+                </div>
+              ))}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Portal limpio directo en body: solo contiene las hojas del bloque seleccionado */}
+      {/* Portal limpio directo en body: imprime todas las hojas en orden exacto con corte entre cada una */}
       {typeof document !== 'undefined' &&
-        bloqueParaPortal &&
         createPortal(
           <div className="print-only-root" aria-hidden="true">
-            {bloqueParaPortal.hojasImpresion.map((hoja) => (
+            {hojasOrdenadas.map((hoja) => (
               <section key={hoja.key} className="print-ticket-page" data-ticket-tipo={hoja.key}>
                 {hoja.contenido}
               </section>

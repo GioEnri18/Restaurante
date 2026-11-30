@@ -59,7 +59,7 @@ const TICKET_MOCK: TicketImprimibleModel = {
   },
 };
 
-describe('PrintTicketsModal (botones individuales Caja/Cocina y agente local)', () => {
+describe('PrintTicketsModal (1 clic -> Factura -> Comanda Cocina -> Comanda Mostrador)', () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.spyOn(printAgentService, 'verificarEstado').mockResolvedValue(false);
@@ -70,7 +70,7 @@ describe('PrintTicketsModal (botones individuales Caja/Cocina y agente local)', 
     vi.restoreAllMocks();
   });
 
-  it('muestra Factura (2 copias) sin comanda de caja, bloquea Cocina hasta imprimir Factura y luego permite imprimir Cocina individual', async () => {
+  it('con 1 solo clic imprime en orden exacto: 1. Factura -> 2. Comanda Cocina -> 3. Comanda Mostrador', async () => {
     const user = userEvent.setup();
     const capturasEnPrint: string[][] = [];
 
@@ -91,29 +91,26 @@ describe('PrintTicketsModal (botones individuales Caja/Cocina y agente local)', 
     );
 
     expect(screen.getByRole('heading', { name: 'Factura y comanda de cocina' })).toBeInTheDocument();
-    // Sin botón general y sin COMANDA CAJA en la vista
-    expect(screen.queryByRole('button', { name: /Imprimir todo|Imprimir ahora/i })).not.toBeInTheDocument();
-    expect(screen.queryByText('COMANDA CAJA')).not.toBeInTheDocument();
 
-    // Cocina arranca bloqueado hasta que se imprima Factura (2 copias)
-    const btnCocina = screen.getByRole('button', { name: 'Imprimir Cocina' });
-    expect(btnCocina).toBeDisabled();
-    expect(screen.getByText('Imprime Factura primero')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Imprimir todo (3 tickets)' }));
 
-    // 1. Imprimir Factura (2 copias) -> imprime 2 hojas de Factura (cliente + copia caja) y desbloquea Cocina
-    await user.click(screen.getByRole('button', { name: 'Imprimir Factura (2 copias)' }));
-    expect(capturasEnPrint[0]).toEqual(['factura-cliente', 'factura-caja']);
-    expect(document.body.querySelector('.print-only-root')?.textContent).toContain('COPIA CAJA');
+    expect(capturasEnPrint).toHaveLength(1);
+    expect(capturasEnPrint[0]).toEqual([
+      'factura-cliente',
+      'comanda-cocina',
+      'comanda-mostrador',
+    ]);
+
+    const paginas = Array.from(
+      document.body.querySelectorAll<HTMLElement>('.print-only-root .print-ticket-page'),
+    );
+    expect(paginas[0].textContent).toContain('FACTURA A-000018');
+    expect(paginas[1].textContent).toContain('COMANDA COCINA');
+    expect(paginas[2].textContent).toContain('COMANDA MOSTRADOR');
     expect(screen.getByText('Impreso')).toBeInTheDocument();
-    expect(btnCocina).toBeEnabled();
-
-    // 2. Imprimir bloque Cocina -> únicamente Comanda cocina (1 hoja)
-    await user.click(btnCocina);
-    expect(capturasEnPrint[1]).toEqual(['comanda-cocina']);
-    expect(screen.getAllByText('Impreso')).toHaveLength(2);
   });
 
-  it('al reimprimir solo factura imprime únicamente 1 hoja de Factura del cliente', async () => {
+  it('al reimprimir solo factura imprime únicamente 1 hoja de Factura', async () => {
     const user = userEvent.setup();
     const capturasEnPrint: string[][] = [];
 
@@ -133,7 +130,7 @@ describe('PrintTicketsModal (botones individuales Caja/Cocina y agente local)', 
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Imprimir Factura' }));
+    await user.click(screen.getByRole('button', { name: 'Imprimir ahora' }));
     expect(capturasEnPrint[0]).toEqual(['factura-cliente']);
   });
 
@@ -157,16 +154,16 @@ describe('PrintTicketsModal (botones individuales Caja/Cocina y agente local)', 
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Imprimir Cocina' }));
+    await user.click(screen.getByRole('button', { name: 'Imprimir ahora' }));
     expect(capturasEnPrint[0]).toEqual(['comanda-cocina']);
     expect(document.body.querySelector('.print-only-root')?.textContent).toContain('REIMPRESIÓN');
   });
 
-  it('cuando el agente local está conectado y cada botón tiene impresora asignada, imprime directo sin abrir window.print()', async () => {
+  it('con agente local y 1 impresora envía el paquete completo de 3 tickets con 1 clic sin abrir window.print()', async () => {
     const user = userEvent.setup();
     guardarConfigImpresoras({
       caja: { tipo: 'windows', nombre: 'POS-80 Caja USB' },
-      cocina: { tipo: 'tcp', host: '192.168.1.50', port: 9100 },
+      cocina: null,
       abrirGavetaSoloEfectivo: true,
     });
 
@@ -187,34 +184,24 @@ describe('PrintTicketsModal (botones individuales Caja/Cocina y agente local)', 
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Impresora directa: POS-80 Caja USB')).toBeInTheDocument();
-      expect(screen.getByText('Impresora directa: Red 192.168.1.50:9100')).toBeInTheDocument();
+      expect(screen.getByText(/Directo · Caja: POS-80 Caja USB/i)).toBeInTheDocument();
     });
 
-    // Botón 1 (Caja): 2 copias + abre gaveta (EFECTIVO) -> no llama window.print()
-    await user.click(screen.getByRole('button', { name: 'Imprimir Factura (2 copias)' }));
-    expect(spyImprimir).toHaveBeenNthCalledWith(
-      1,
+    await user.click(screen.getByRole('button', { name: 'Imprimir todo (3 tickets)' }));
+
+    expect(spyImprimir).toHaveBeenCalledTimes(1);
+    expect(spyImprimir).toHaveBeenCalledWith(
       expect.objectContaining({
-        destino: 'CAJA',
+        destino: 'PAQUETE',
         target: { tipo: 'windows', nombre: 'POS-80 Caja USB' },
-        opciones: expect.objectContaining({ copias: 2, abrirGaveta: true }),
+        opciones: expect.objectContaining({
+          incluirFactura: true,
+          incluirComandaCocina: true,
+          incluirComandaMostrador: true,
+          abrirGaveta: true,
+        }),
       }),
     );
-
-    // Botón 2 (Cocina): ahora desbloqueado -> 1 comanda a IP de red sin abrir gaveta
-    const btnCocina = screen.getByRole('button', { name: 'Imprimir Cocina' });
-    expect(btnCocina).toBeEnabled();
-    await user.click(btnCocina);
-    expect(spyImprimir).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        destino: 'COCINA',
-        target: { tipo: 'tcp', host: '192.168.1.50', port: 9100 },
-        opciones: expect.objectContaining({ abrirGaveta: false }),
-      }),
-    );
-
     expect(spyWindowPrint).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,7 @@ const {
   CMD,
   generarEscPosComandaCocina,
   generarEscPosFacturaDoble,
+  generarEscPosPaquete,
   generarEscPosPrueba,
 } = require('../src/escpos');
 const { esIpPrivadaValida } = require('../src/transports');
@@ -90,6 +91,21 @@ describe('print-agent ESC/POS y seguridad local', () => {
     assert.ok(buf.includes(Buffer.from('CMD-00021')));
     assert.ok(buf.includes(Buffer.from('NOTA: Sin picante')));
     assert.ok(!buf.includes(Buffer.from('FACTURA A-000021')));
+  });
+
+  it('Paquete completo imprime en orden: 1. Factura (con 1 pulso gaveta) -> 2. Comanda Cocina -> 3. Comanda Mostrador con 3 cortes', () => {
+    const buf = generarEscPosPaquete(TICKET_PRUEBA, {
+      incluirFactura: true,
+      incluirComandaCocina: true,
+      incluirComandaMostrador: true,
+      abrirGaveta: true,
+    });
+    assert.equal(contarOcurrencias(buf, CMD.OPEN_DRAWER_PIN2), 1);
+    assert.equal(contarOcurrencias(buf, CMD.FEED_AND_PARTIAL_CUT), 3);
+    const iFactura = buf.indexOf(Buffer.from('FACTURA A-000021'));
+    const iCocina = buf.indexOf(Buffer.from('COMANDA COCINA'));
+    const iMostrador = buf.indexOf(Buffer.from('COMANDA MOSTRADOR'));
+    assert.ok(iFactura >= 0 && iCocina > iFactura && iMostrador > iCocina);
   });
 
   it('Ticket de prueba respeta la bandera de gaveta y corta al final', () => {

@@ -102,10 +102,9 @@ export const DomiciliosBell: React.FC = () => {
     if (!habilitado) return;
     void consultarNuevas();
 
+    // Se mantiene consultando incluso si el usuario está en otra vista o pestaña para que suene la campana
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void consultarNuevas();
-      }
+      void consultarNuevas();
     }, POLL_MS);
 
     const onVisibility = () => {
@@ -221,29 +220,42 @@ export const DomiciliosBell: React.FC = () => {
                   : 'Al día · esperando nuevos pedidos'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={alternarSonido}
-              title={sonidoActivo ? 'Silenciar campana' : 'Activar sonido de campana'}
-              aria-label={sonidoActivo ? 'Silenciar campana' : 'Activar sonido de campana'}
-              className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
-                sonidoActivo
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                  : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-100'
-              }`}
-            >
-              {sonidoActivo ? (
-                <>
-                  <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Sonido</span>
-                </>
-              ) : (
-                <>
-                  <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Mudo</span>
-                </>
-              )}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  desbloquearAudioNotificaciones();
+                  reproducirCampanaOrden();
+                }}
+                title="Probar sonido de campana"
+                className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-bold text-slate-600 transition hover:bg-slate-100"
+              >
+                Probar
+              </button>
+              <button
+                type="button"
+                onClick={alternarSonido}
+                title={sonidoActivo ? 'Silenciar campana' : 'Activar sonido de campana'}
+                aria-label={sonidoActivo ? 'Silenciar campana' : 'Activar sonido de campana'}
+                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
+                  sonidoActivo
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                    : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-100'
+                }`}
+              >
+                {sonidoActivo ? (
+                  <>
+                    <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Sonido</span>
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Mudo</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto">

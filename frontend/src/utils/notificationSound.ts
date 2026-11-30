@@ -1,6 +1,7 @@
 /**
- * Sintetizador ligero de campana de notificación (2 tonos agradables) usando Web Audio API.
- * No requiere archivos externos ni descargas, y falla silenciosamente si el navegador aún bloquea audio.
+ * Sintetizador de campana amigable de servicio (timbre armónico cálido tipo mostrador/restaurante)
+ * usando Web Audio API. No requiere archivos externos y suena incluso en segundo plano tras
+ * desbloquear el audio con la primera interacción del usuario.
  */
 
 let sharedAudioCtx: AudioContext | null = null;
@@ -32,7 +33,7 @@ export function desbloquearAudioNotificaciones(): void {
 }
 
 /**
- * Reproduce un doble timbre limpio de campana (Mi5 -> La5) para alertar nuevas órdenes.
+ * Reproduce un toque amigable de campanita de restaurante (acorde cálido Sol5 -> Do6 -> Mi6 con armónicos suaves).
  */
 export function reproducirCampanaOrden(): boolean {
   try {
@@ -43,26 +44,45 @@ export function reproducirCampanaOrden(): boolean {
     }
 
     const ahora = ctx.currentTime;
-    const notas = [
-      { freq: 659.25, inicio: 0, duracion: 0.22 }, // Mi5
-      { freq: 880.0, inicio: 0.16, duracion: 0.36 }, // La5
+    // Doble toque cálido y amigable (campana musical de bienvenida)
+    const campanadas = [
+      { freq: 783.99, inicio: 0.0, duracion: 0.42, volumen: 0.2 }, // Sol5
+      { freq: 1046.5, inicio: 0.14, duracion: 0.52, volumen: 0.24 }, // Do6
+      { freq: 1318.51, inicio: 0.28, duracion: 0.65, volumen: 0.2 }, // Mi6
     ];
 
-    for (const nota of notas) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(nota.freq, ahora + nota.inicio);
+    for (const c of campanadas) {
+      // Fundamental suave (sine)
+      const oscMain = ctx.createOscillator();
+      const gainMain = ctx.createGain();
+      oscMain.type = 'sine';
+      oscMain.frequency.setValueAtTime(c.freq, ahora + c.inicio);
 
-      gain.gain.setValueAtTime(0.0001, ahora + nota.inicio);
-      gain.gain.exponentialRampToValueAtTime(0.22, ahora + nota.inicio + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ahora + nota.inicio + nota.duracion);
+      gainMain.gain.setValueAtTime(0.0001, ahora + c.inicio);
+      gainMain.gain.exponentialRampToValueAtTime(c.volumen, ahora + c.inicio + 0.015);
+      gainMain.gain.exponentialRampToValueAtTime(0.0001, ahora + c.inicio + c.duracion);
 
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ahora + nota.inicio);
-      osc.stop(ahora + nota.inicio + nota.duracion + 0.02);
+      oscMain.connect(gainMain);
+      gainMain.connect(ctx.destination);
+      oscMain.start(ahora + c.inicio);
+      oscMain.stop(ahora + c.inicio + c.duracion + 0.03);
+
+      // Armónico brillante de campanilla (2x frecuencia con caída rápida)
+      const oscBell = ctx.createOscillator();
+      const gainBell = ctx.createGain();
+      oscBell.type = 'triangle';
+      oscBell.frequency.setValueAtTime(c.freq * 2, ahora + c.inicio);
+
+      gainBell.gain.setValueAtTime(0.0001, ahora + c.inicio);
+      gainBell.gain.exponentialRampToValueAtTime(c.volumen * 0.28, ahora + c.inicio + 0.01);
+      gainBell.gain.exponentialRampToValueAtTime(0.0001, ahora + c.inicio + c.duracion * 0.55);
+
+      oscBell.connect(gainBell);
+      gainBell.connect(ctx.destination);
+      oscBell.start(ahora + c.inicio);
+      oscBell.stop(ahora + c.inicio + c.duracion * 0.6);
     }
+
     return true;
   } catch {
     return false;
