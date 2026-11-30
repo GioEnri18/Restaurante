@@ -342,9 +342,12 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   };
 
   const mostrarComandaCocina = Boolean(ticket?.comanda && includeComanda);
-  // Comanda de mostrador acompaña siempre a la venta completa (Factura + Comanda)
-  const mostrarComandaMostrador = Boolean(ticket?.comanda && includeFactura && includeComanda);
   const mostrarEntrega = Boolean(ticket?.entrega && includeEntrega);
+  // Comanda de mostrador acompaña tanto a la venta con factura como a pedidos a domicilio/entrega
+  const mostrarComandaMostrador = Boolean(
+    ticket?.comanda && includeComanda && (includeFactura || mostrarEntrega),
+  );
+  const esReimpresionComanda = Boolean(!includeFactura && !mostrarEntrega);
 
   const hojasOrdenadas: TicketHoja[] = [];
   if (ticket) {
@@ -354,12 +357,18 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
         etiqueta: '1 · Factura',
         contenido: renderFacturaContenido(ticket),
       });
+    } else if (mostrarEntrega) {
+      hojasOrdenadas.push({
+        key: 'ticket-entrega',
+        etiqueta: '1 · Ticket de entrega',
+        contenido: renderEntregaContenido(ticket),
+      });
     }
     if (mostrarComandaCocina) {
       hojasOrdenadas.push({
         key: 'comanda-cocina',
         etiqueta: `${hojasOrdenadas.length + 1} · Comanda Cocina`,
-        contenido: renderComandaContenido(ticket, 'COMANDA COCINA', !includeFactura),
+        contenido: renderComandaContenido(ticket, 'COMANDA COCINA', esReimpresionComanda),
       });
     }
     if (mostrarComandaMostrador) {
@@ -369,7 +378,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
         contenido: renderComandaContenido(ticket, 'COMANDA MOSTRADOR', false),
       });
     }
-    if (mostrarEntrega) {
+    if (includeFactura && mostrarEntrega) {
       hojasOrdenadas.push({
         key: 'ticket-entrega',
         etiqueta: `${hojasOrdenadas.length + 1} · Ticket de entrega`,
@@ -413,19 +422,19 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
               abrirGaveta: debeAbrirGaveta,
             },
           });
-          await printAgentService.imprimirTicket({
+            await printAgentService.imprimirTicket({
             destino: 'COCINA',
             target: targetCocina,
             ticket,
             opciones: {
-              esReimpresion: !includeFactura,
+              esReimpresion: esReimpresionComanda,
               abrirGaveta: false,
             },
           });
         } else {
-          // Una sola impresora asignada: envía 1. Factura -> 2. Comanda Cocina -> 3. Comanda Mostrador en un solo envío con 3 cortes
+          // Una sola impresora asignada: envía 1. Factura/Entrega -> 2. Comanda Cocina -> 3. Comanda Mostrador en un solo envío con 3 cortes
           const targetUnico =
-            (!includeFactura && mostrarComandaCocina && targetCocina) ||
+            (esReimpresionComanda && mostrarComandaCocina && targetCocina) ||
             targetCaja ||
             targetCocina!;
           await printAgentService.imprimirTicket({
@@ -438,7 +447,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
               incluirComandaMostrador: mostrarComandaMostrador,
               incluirEntrega: mostrarEntrega,
               abrirGaveta: debeAbrirGaveta,
-              esReimpresion: !includeFactura,
+              esReimpresion: esReimpresionComanda,
             },
           });
         }
@@ -464,6 +473,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
     agenteConectado,
     configImpresoras,
     includeFactura,
+    esReimpresionComanda,
     mostrarComandaCocina,
     mostrarComandaMostrador,
     mostrarEntrega,
@@ -573,7 +583,9 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
                   {includeComanda
                     ? includeFactura
                       ? 'Factura y comanda de cocina'
-                      : `Reimpresión de comanda ${ticket.comanda?.numeroComanda ?? ''}`
+                      : mostrarEntrega
+                        ? `Tickets de pedido ${ticket.entrega?.numeroPedido ?? ''}`
+                        : `Reimpresión de comanda ${ticket.comanda?.numeroComanda ?? ''}`
                     : `Reimpresión de factura ${ticket.factura.numeroCompleto}`}
                 </h3>
                 {impreso && (

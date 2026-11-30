@@ -23,7 +23,9 @@ import {
 } from '../../../utils/notificationSound';
 
 const POLL_MS = 10_000;
+const RING_INTERVAL_MS = 4_000;
 const SOUND_STORAGE_KEY = 'pos_gt_domicilios_bell_sound_v1';
+export const DOMICILIOS_UPDATED_EVENT = 'pos:domicilios-updated';
 
 function leerSonidoActivo(): boolean {
   if (typeof window === 'undefined' || !window.localStorage) return true;
@@ -48,11 +50,7 @@ export const DomiciliosBell: React.FC = () => {
   const [sonidoActivo, setSonidoActivo] = useState<boolean>(() => leerSonidoActivo());
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const seenIdsRef = useRef<Set<number> | null>(null);
-  const sonidoActivoRef = useRef(sonidoActivo);
   const abortRef = useRef<AbortController | null>(null);
-
-  sonidoActivoRef.current = sonidoActivo;
 
   // Desbloquear Web Audio tras la primera interacción del usuario en la página
   useEffect(() => {
@@ -78,20 +76,7 @@ export const DomiciliosBell: React.FC = () => {
         controller.signal,
       );
       if (controller.signal.aborted) return;
-
-      const items = res.items;
-      setOrdenesNuevas(items);
-
-      if (seenIdsRef.current === null) {
-        // Primera carga: registrar IDs actuales sin disparar sonido falso al recargar
-        seenIdsRef.current = new Set(items.map((p) => p.id));
-      } else {
-        const hayNueva = items.some((p) => !seenIdsRef.current!.has(p.id));
-        if (hayNueva && sonidoActivoRef.current) {
-          reproducirCampanaOrden();
-        }
-        seenIdsRef.current = new Set(items.map((p) => p.id));
-      }
+      setOrdenesNuevas(res.items);
     } catch (err) {
       if (isAbortError(err)) return;
       // Fallo silencioso para no interrumpir la operación en caja/ventas
@@ -112,14 +97,36 @@ export const DomiciliosBell: React.FC = () => {
         void consultarNuevas();
       }
     };
+    // Re-consultar al instante cuando el cajero acepta o cancela un pedido en /domicilios
+    const onDomiciliosUpdated = () => {
+      void consultarNuevas();
+    };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener(DOMICILIOS_UPDATED_EVENT, onDomiciliosUpdated);
 
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener(DOMICILIOS_UPDATED_EVENT, onDomiciliosUpdated);
       abortRef.current?.abort();
     };
   }, [habilitado, consultarNuevas]);
+
+  const tienePendientes = ordenesNuevas.length > 0;
+
+  // Timbre persistente cada 4 s mientras existan órdenes sin aceptar (estado NUEVO) y el sonido esté activo
+  useEffect(() => {
+    if (!habilitado || !sonidoActivo || !tienePendientes) return;
+
+    reproducirCampanaOrden();
+    const ringTimer = window.setInterval(() => {
+      reproducirCampanaOrden();
+    }, RING_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(ringTimer);
+    };
+  }, [habilitado, sonidoActivo, tienePendientes]);
 
   // Cerrar desplegable al hacer clic fuera o presionar Escape
   useEffect(() => {

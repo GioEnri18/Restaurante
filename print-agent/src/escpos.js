@@ -351,6 +351,8 @@ function generarEscPosPaquete(ticket, opciones = {}) {
         abrirGaveta: Boolean(opciones.abrirGaveta),
       }),
     );
+  } else if (incluirEntrega) {
+    partes.push(generarEscPosEntrega(ticket, { columnas: opciones.columnas }));
   }
   if (incluirComandaCocina) {
     partes.push(
@@ -368,7 +370,7 @@ function generarEscPosPaquete(ticket, opciones = {}) {
       }),
     );
   }
-  if (incluirEntrega) {
+  if (incluirFactura && incluirEntrega) {
     partes.push(generarEscPosEntrega(ticket, { columnas: opciones.columnas }));
   }
   if (partes.length === 0) {

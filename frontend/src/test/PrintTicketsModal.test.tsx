@@ -110,6 +110,57 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Cocina -> Comanda Most
     expect(screen.getByText('Impreso')).toBeInTheDocument();
   });
 
+  it('en pedido a domicilio contra entrega imprime los 3 tickets en 1 clic: Entrega -> Comanda Cocina -> Comanda Mostrador (sin marca REIMPRESIÓN)', async () => {
+    const user = userEvent.setup();
+    const capturasEnPrint: string[][] = [];
+
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      const paginas = Array.from(
+        document.body.querySelectorAll<HTMLElement>('.print-only-root .print-ticket-page'),
+      );
+      capturasEnPrint.push(paginas.map((el) => el.dataset.ticketTipo ?? ''));
+    });
+
+    const ticketDomicilio: TicketImprimibleModel = {
+      ...TICKET_MOCK,
+      entrega: {
+        numeroPedido: 'DOM-000004',
+        modalidadPago: 'CONTRA_ENTREGA',
+        metodoPagoEsperado: 'EFECTIVO',
+        clienteNombre: 'Josue',
+        clienteTelefono: '49789875',
+        direccion: 'zona 5',
+        referencia: 'en el parque central',
+        zonaNombre: 'zona 5',
+        costoEnvio: 0,
+        subtotalPlatillos: 113,
+        total: 113,
+        montoConQuePaga: 150,
+        observaciones: 'traer salsas',
+      },
+    };
+
+    render(
+      <PrintTicketsModal
+        ticket={ticketDomicilio}
+        includeFactura={false}
+        includeComanda
+        includeEntrega
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Tickets de pedido DOM-000004' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Imprimir todo (3 tickets)' }));
+
+    expect(capturasEnPrint[0]).toEqual([
+      'ticket-entrega',
+      'comanda-cocina',
+      'comanda-mostrador',
+    ]);
+    expect(document.body.querySelector('.print-only-root')?.textContent).not.toContain('REIMPRESIÓN');
+  });
+
   it('al reimprimir solo factura imprime únicamente 1 hoja de Factura', async () => {
     const user = userEvent.setup();
     const capturasEnPrint: string[][] = [];

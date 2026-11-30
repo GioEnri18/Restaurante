@@ -6,7 +6,7 @@ import type { DomiciliosResumenModel, PedidoDomicilioModel, TipoEntregaPedido } 
 import { domiciliosService } from '../services/domicilios.service';
 import { useAuthStore } from '../store/auth.store';
 import * as soundUtil from '../utils/notificationSound';
-import { DomiciliosBell } from '../ui/components/domicilios/DomiciliosBell';
+import { DOMICILIOS_UPDATED_EVENT, DomiciliosBell } from '../ui/components/domicilios/DomiciliosBell';
 
 vi.mock('../config/env', () => ({
   env: {
@@ -166,42 +166,54 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
     });
   });
 
-  it('reproduce sonido de campana cuando llega una nueva orden en un polling posterior', async () => {
-    const spySonido = vi.spyOn(soundUtil, 'reproducirCampanaOrden').mockReturnValue(true);
-    const spyListar = vi
-      .spyOn(domiciliosService, 'listarPedidos')
-      .mockResolvedValueOnce({
-        items: [crearPedidoMock(1, 'DOM-0001', 'DELIVERY')],
-        resumen: crearResumenMock(1),
-        serverTime: '2026-11-29T18:00:00.000Z',
-        meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
-      })
-      .mockResolvedValueOnce({
-        items: [
-          crearPedidoMock(1, 'DOM-0001', 'DELIVERY'),
-          crearPedidoMock(2, 'LLV-0002', 'LLEVAR'),
-        ],
-        resumen: crearResumenMock(2),
-        serverTime: '2026-11-29T18:00:10.000Z',
-        meta: { page: 1, limit: 20, total: 2, totalPages: 1 },
+  it('sigue sonando cada 4 segundos mientras hay pedidos sin aceptar y se detiene al aceptarlos', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const spySonido = vi.spyOn(soundUtil, 'reproducirCampanaOrden').mockReturnValue(true);
+      const spyListar = vi
+        .spyOn(domiciliosService, 'listarPedidos')
+        .mockResolvedValueOnce({
+          items: [crearPedidoMock(1, 'DOM-0001', 'DELIVERY')],
+          resumen: crearResumenMock(1),
+          serverTime: '2026-11-29T18:00:00.000Z',
+          meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+        })
+        .mockResolvedValue({
+          items: [],
+          resumen: crearResumenMock(0),
+          serverTime: '2026-11-29T18:00:10.000Z',
+          meta: { page: 1, limit: 20, total: 0, totalPages: 1 },
+        });
+
+      render(
+        <MemoryRouter initialEntries={['/caja']}>
+          <DomiciliosBell />
+        </MemoryRouter>,
+      );
+
+      await screen.findByRole('button', { name: /Órdenes nuevas a domicilio o para llevar \(1\)/i });
+      // Primer timbre inmediato al detectar orden pendiente
+      expect(spySonido).toHaveBeenCalledTimes(1);
+
+      // Sigue sonando mientras el cajero no la acepta (4s y 8s)
+      await vi.advanceTimersByTimeAsync(8100);
+      expect(spySonido.mock.calls.length).toBeGreaterThanOrEqual(3);
+
+      // El cajero acepta el pedido en /domicilios -> se dispara el evento y desaparece de NUEVO
+      window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
+      await waitFor(() => {
+        expect(spyListar.mock.calls.length).toBeGreaterThanOrEqual(2);
+        expect(
+          screen.getByRole('button', { name: /Órdenes a domicilio y para llevar \(sin pendientes\)/i }),
+        ).toBeInTheDocument();
       });
 
-    render(
-      <MemoryRouter initialEntries={['/caja']}>
-        <DomiciliosBell />
-      </MemoryRouter>,
-    );
-
-    await screen.findByRole('button', { name: /Órdenes nuevas a domicilio o para llevar \(1\)/i });
-    expect(spySonido).not.toHaveBeenCalled();
-
-    // Simular regreso a la pestaña para disparar un nuevo poll inmediato
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-    document.dispatchEvent(new Event('visibilitychange'));
-
-    await waitFor(() => {
-      expect(spyListar).toHaveBeenCalledTimes(2);
-      expect(spySonido).toHaveBeenCalledTimes(1);
-    });
+      const llamadasAlAceptar = spySonido.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(9000);
+      // Ya no volvió a sonar tras aceptar todos los pedidos
+      expect(spySonido).toHaveBeenCalledTimes(llamadasAlAceptar);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

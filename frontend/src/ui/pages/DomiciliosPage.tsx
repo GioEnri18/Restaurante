@@ -43,6 +43,7 @@ import { Modal } from '../components/common/Modal';
 import { Pagination } from '../components/common/Pagination';
 import { TableSkeleton } from '../components/common/TableSkeleton';
 import { ClientesWebPanel } from '../components/domicilios/ClientesWebPanel';
+import { DOMICILIOS_UPDATED_EVENT } from '../components/domicilios/DomiciliosBell';
 import { LiquidarPedidoModal } from '../components/domicilios/LiquidarPedidoModal';
 import { ZonasEntregaPanel } from '../components/domicilios/ZonasEntregaPanel';
 import { PrintTicketsModal } from '../components/print/PrintTicketsModal';
@@ -246,6 +247,7 @@ export const DomiciliosPage: React.FC = () => {
     try {
       const act = await domiciliosService.actualizarEstado(pedido.id, { estadoNuevo });
       setFeedback(`Pedido ${act.numeroPedido} actualizado a ${ETIQUETA_ESTADO[estadoNuevo]}.`);
+      window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
       await cargarPedidos({ incremental: false });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo actualizar el estado');
@@ -277,6 +279,7 @@ export const DomiciliosPage: React.FC = () => {
       setFeedback(
         `Pedido ${act.numeroPedido} marcado como ${ETIQUETA_ESTADO[act.estado]}.${act.mermaGenerada ? ' Se generó merma automática.' : ''}`,
       );
+      window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
       await cargarPedidos({ incremental: false });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cerrar el pedido');
