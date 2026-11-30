@@ -5,6 +5,7 @@ import {
   MenuEspecialModel,
   MetodoPago,
   TicketImprimibleModel,
+  TipoPapas,
   TipoServicio,
 } from '../models';
 import { buildQueryString, httpClient } from './httpClient';
@@ -22,7 +23,14 @@ export interface ConfirmarVentaPayload {
   clienteNombre?: string;
   clienteDireccion?: string;
   observaciones?: string;
-  items: Array<{ platilloId: number; cantidad: number; cantidadCortesia?: number; notas?: string }>;
+  items: Array<{
+    platilloId: number;
+    cantidad: number;
+    cantidadCortesia?: number;
+    notas?: string;
+    tipoPapas?: TipoPapas | null;
+    esBebidaCombo?: boolean;
+  }>;
 }
 
 export interface MenuEspecialPayload {

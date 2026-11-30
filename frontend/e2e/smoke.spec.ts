@@ -43,6 +43,11 @@ test.describe('Smoke E2E - POS Restaurante Guatemala', () => {
     await expect(botonAgregar).toBeVisible({ timeout: 15_000 });
     await botonAgregar.click();
 
+    const botonConfirmarModal = page.getByRole('button', { name: /^Agregar a la orden/i });
+    if (await botonConfirmarModal.isVisible({ timeout: 1_500 }).catch(() => false)) {
+      await botonConfirmarModal.click();
+    }
+
     const botonCobrar = page.getByRole('button', { name: /^Cobrar Q/i }).first();
     await expect(botonCobrar).toBeEnabled({ timeout: 10_000 });
     await botonCobrar.click();
@@ -75,6 +80,11 @@ test.describe('Smoke E2E - POS Restaurante Guatemala', () => {
     const botonAgregarMenu = page.getByRole('button', { name: /Agregar a mi orden/i }).first();
     await expect(botonAgregarMenu).toBeVisible({ timeout: 15_000 });
     await botonAgregarMenu.click();
+
+    const botonConfirmarPublico = page.getByRole('button', { name: /^Agregar a la orden/i });
+    if (await botonConfirmarPublico.isVisible({ timeout: 1_500 }).catch(() => false)) {
+      await botonConfirmarPublico.click();
+    }
 
     // 3. Llenar datos mínimos del cliente (teléfono único por corrida para idempotencia) y enviar
     const telefonoUnico = String(50_000_000 + (Date.now() % 49_999_999));

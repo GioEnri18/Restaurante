@@ -84,6 +84,8 @@ const crearPedidoPublicoSchema = z
             .positive()
             .max(Math.min(env.VENTA_MAX_CANTIDAD_POR_LINEA, 25), 'Máximo 25 unidades por platillo en pedidos web'),
           notas: z.string().trim().max(200).optional().nullable(),
+          tipoPapas: z.enum(['FRANCESA', 'PAPOTAS']).optional().nullable(),
+          esBebidaCombo: z.boolean().optional(),
         }),
       )
       .min(1, 'Agrega al menos un platillo a tu pedido')

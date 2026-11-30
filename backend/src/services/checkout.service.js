@@ -6,6 +6,7 @@ const { env } = require('../config/env');
 const {
   CajaMovimiento,
   CajaSesion,
+  Categoria,
   Comanda,
   EstadoCaja,
   EstadoComanda,
@@ -13,6 +14,7 @@ const {
   EstadoMesa,
   EstadoVenta,
   Factura,
+  Ingrediente,
   InventarioMovimiento,
   MenuEspecial,
   MenuEspecialPlatillo,
@@ -32,6 +34,10 @@ const { BadRequestError, ConflictError, NotFoundError } = require('../shared/err
 const { AuditService } = require('../shared/services/audit.service');
 const { UnitConversionService } = require('../shared/services/unitConversion.service');
 const { calcularDesgloseIvaIncluido, round2, round4 } = require('../shared/utils/tax');
+const {
+  resolverPrecioYNotasItem,
+  validarCupoBebidasCombo,
+} = require('../shared/utils/personalizacionPlatillo');
 const { verificarAutorizacionCortesia } = require('./autorizacion-supervisor.service');
 const { alcanceTurnoCajero } = require('./facturas.service');
 const { ORDEN_PRECEDENCIA_MENU_ESPECIAL } = require('./menu.service');
@@ -70,6 +76,12 @@ function calcularHuellaPedido(input) {
       cortesias: input.items.filter((item) => item.cantidadCortesia)
         .map((item) => [item.platilloId, item.cantidadCortesia]).sort((a, b) => a[0] - b[0] || a[1] - b[1]),
       motivoCortesia: input.cortesia?.motivo?.trim(),
+    } : {}),
+    ...((input.items ?? []).some((item) => item.tipoPapas || item.esBebidaCombo) ? {
+      personalizaciones: input.items
+        .filter((item) => item.tipoPapas || item.esBebidaCombo)
+        .map((item) => [item.platilloId, item.cantidad, item.tipoPapas ?? null, Boolean(item.esBebidaCombo)])
+        .sort((a, b) => a[0] - b[0] || a[1] - b[1]),
     } : {}),
   };
   return crypto.createHash('sha256').update(JSON.stringify(normalizado)).digest('hex');
@@ -209,15 +221,23 @@ class CheckoutService {
       }
     }
 
-    // 4. Cargar platillos y definiciones de receta
+    // 4. Cargar platillos, categorías y definiciones de receta
     const platilloIds = Array.from(new Set(input.items.map((i) => i.platilloId)));
     const platillos = await Platillo.findAll({
       where: { id: { [Op.in]: platilloIds }, sucursalId: user.sucursalId, activo: true },
-      include: [{ model: RecetaIngrediente, as: 'receta' }],
+      include: [
+        { model: Categoria, as: 'categoria', attributes: ['id', 'nombre'] },
+        {
+          model: RecetaIngrediente,
+          as: 'receta',
+          include: [{ model: Ingrediente, as: 'ingrediente', attributes: ['id', 'nombre'] }],
+        },
+      ],
       transaction: tx,
     });
 
     const platillosMap = new Map(platillos.map((p) => [p.id, p]));
+    validarCupoBebidasCombo(input.items, platillosMap);
 
     // Reunir y ordenar los IDs de ingredientes involucrados para bloquear en orden ascendente (evita deadlocks)
     const ingredienteIdsSet = new Set();
@@ -274,9 +294,17 @@ class CheckoutService {
     for (const item of input.items) {
       const platillo = platillosMap.get(item.platilloId);
       // Si el item trae precioSnapshot (liquidación de pedido a domicilio), respeta el precio pactado al pedir
-      const precioUnitario = item.precioUnitarioSnapshot !== undefined && item.precioUnitarioSnapshot !== null
-        ? round2(Number(item.precioUnitarioSnapshot))
-        : (preciosEspeciales.get(platillo.id) ?? Number(platillo.precioVenta));
+      let precioUnitario;
+      let notasFinales;
+      if (item.precioUnitarioSnapshot !== undefined && item.precioUnitarioSnapshot !== null) {
+        precioUnitario = round2(Number(item.precioUnitarioSnapshot));
+        notasFinales = item.notas?.trim() || null;
+      } else {
+        const precioBase = preciosEspeciales.get(platillo.id) ?? Number(platillo.precioVenta);
+        const resuelto = resolverPrecioYNotasItem({ item, platillo, precioBase });
+        precioUnitario = resuelto.precioUnitario;
+        notasFinales = resuelto.notas;
+      }
       if (precioUnitario < 0.01) {
         throw new BadRequestError(`Configura un precio de venta válido para "${platillo.nombre}"`);
       }
@@ -323,7 +351,7 @@ class CheckoutService {
         consumoPendiente,
         consumoReceta,
         subtotal: subtotalItem,
-        notas: item.notas?.trim() || null,
+        notas: notasFinales,
       });
     }
 

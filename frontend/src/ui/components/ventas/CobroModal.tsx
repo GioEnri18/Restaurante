@@ -128,6 +128,8 @@ export const CobroModal: React.FC<CobroModalProps> = ({
           cantidad: i.cantidad,
           cantidadCortesia: i.cantidadCortesia,
           notas: i.notas.trim() || undefined,
+          ...(i.tipoPapas ? { tipoPapas: i.tipoPapas } : {}),
+          ...(i.esBebidaCombo ? { esBebidaCombo: true } : {}),
         })),
       });
 

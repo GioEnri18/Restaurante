@@ -40,6 +40,8 @@ export interface LoginResultModel {
 // --- VENTAS / MENÚ ---
 export type TipoServicio = 'MOSTRADOR' | 'LLEVAR' | 'MESA' | 'DELIVERY';
 export type MetodoPago = 'EFECTIVO' | 'TARJETA' | 'SIN_COBRO';
+export type TipoPapas = 'FRANCESA' | 'PAPOTAS';
+export type TipoBebidaCombo = 'NATURAL' | 'GASEOSA';
 
 export interface CategoriaModel {
   id: number;
@@ -148,9 +150,15 @@ export interface MenuDataModel {
 }
 
 export interface CartItemModel {
+  /** Identificador de línea para distinguir distintas personalizaciones del mismo platillo */
+  lineKey?: string;
   platillo: PlatilloModel;
   cantidad: number;
   notas: string;
+  tipoPapas?: TipoPapas | null;
+  esBebidaCombo?: boolean;
+  /** Precio unitario efectivo considerando extra de Papotas o precio especial de combo */
+  precioUnitarioEfectivo?: number;
   cantidadCortesia?: number;
 }
 

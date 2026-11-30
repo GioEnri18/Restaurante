@@ -13,6 +13,7 @@ import {
   printAgentService,
 } from '../../../services/printAgent.service';
 import { formatCurrency, formatDateTime } from '../../../utils/formatters';
+import { parsearNotasPersonalizacion } from '../../../utils/personalizacionPlatillo';
 import { Alert } from '../common/Alert';
 import { ConfigImpresorasPanel } from './ConfigImpresorasPanel';
 
@@ -79,17 +80,39 @@ function renderFacturaContenido(ticket: TicketImprimibleModel) {
           <span>CANT / DESC</span>
           <span className="shrink-0">SUBTOTAL</span>
         </div>
-        {ticket.venta.detalles.map((item) => (
-          <div key={item.id} className="mb-1">
-            <div className="flex items-start justify-between gap-2">
-              <span className="min-w-0 break-words">
-                {item.cantidad}x {item.nombrePlatillo}
-                {!!item.cantidadCortesia && ` · ${item.cantidadCortesia} de cortesía`}
-              </span>
-              <span className="shrink-0 whitespace-nowrap tabular-nums">{formatCurrency(item.subtotal)}</span>
+        {ticket.venta.detalles.map((item) => {
+          const parsed = parsearNotasPersonalizacion(item.notas);
+          return (
+            <div
+              key={item.id}
+              className={
+                parsed.esCombo
+                  ? 'mb-1.5 ml-3 border-l-2 border-slate-400 pl-2'
+                  : 'mb-1.5'
+              }
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="min-w-0 break-words">
+                  {parsed.esCombo && <span className="font-bold">↳ [Combo] </span>}
+                  {item.cantidad}x {item.nombrePlatillo}
+                  {!!item.cantidadCortesia && ` · ${item.cantidadCortesia} de cortesía`}
+                </span>
+                <span className="shrink-0 whitespace-nowrap tabular-nums">
+                  {formatCurrency(item.subtotal)}
+                </span>
+              </div>
+              {parsed.cambios.length > 0 && (
+                <div className="mt-0.5 ml-2 space-y-0.5 border-l border-slate-400 pl-2 text-[11px] text-slate-700">
+                  {parsed.cambios.map((cambio, idx) => (
+                    <p key={idx} className="break-words">
+                      ↳ {cambio}
+                    </p>
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
-        ))}
+          );
+        })}
         {(ticket.factura.costoEnvio ?? 0) > 0 && (
           <div className="mt-1 border-t border-dotted border-slate-400 pt-1">
             <div className="flex items-start justify-between gap-2 font-semibold">
@@ -179,19 +202,36 @@ function renderComandaContenido(
       </div>
 
       <div className="space-y-2 py-3">
-        {ticket.venta.detalles.map((item) => (
-          <div key={item.id} className="border-b border-dotted border-slate-400 pb-1.5">
-            <p className="min-w-0 break-words text-sm font-bold">
-              [{item.cantidad}] {item.nombrePlatillo}
-              {!!item.cantidadCortesia && ` · ${item.cantidadCortesia} de cortesía`}
-            </p>
-            {item.notas && (
-              <p className="mt-0.5 rounded bg-amber-100 px-1.5 py-0.5 font-bold text-slate-900">
-                NOTA: {item.notas}
+        {ticket.venta.detalles.map((item) => {
+          const parsed = parsearNotasPersonalizacion(item.notas);
+          return (
+            <div
+              key={item.id}
+              className={
+                parsed.esCombo
+                  ? 'ml-3 border-b border-dotted border-slate-400 border-l-2 border-l-slate-900 pb-1.5 pl-2'
+                  : 'border-b border-dotted border-slate-400 pb-1.5'
+              }
+            >
+              <p className="min-w-0 break-words text-sm font-bold">
+                {parsed.esCombo ? '↳ [COMBO] ' : ''}[{item.cantidad}] {item.nombrePlatillo}
+                {!!item.cantidadCortesia && ` · ${item.cantidadCortesia} de cortesía`}
               </p>
-            )}
-          </div>
-        ))}
+              {parsed.cambios.length > 0 && (
+                <div className="mt-1 ml-2 space-y-0.5 border-l-2 border-slate-700 pl-2">
+                  {parsed.cambios.map((cambio, idx) => (
+                    <p
+                      key={idx}
+                      className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-slate-900"
+                    >
+                      ↳ {cambio}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
         {(ticket.comanda.costoEnvio ?? 0) > 0 && (
           <div className="flex justify-between gap-2 border-t border-dashed border-slate-500 pt-1.5 font-bold">
             <span>ENVÍO A DOMICILIO:</span>
@@ -233,15 +273,35 @@ function renderEntregaContenido(ticket: TicketImprimibleModel) {
         )}
       </div>
 
-      <div className="space-y-1 border-b border-dashed border-slate-500 py-2">
-        {ticket.venta.detalles.map((item) => (
-          <div key={item.id} className="flex items-start justify-between gap-2">
-            <span className="min-w-0 break-words">
-              {item.cantidad}x {item.nombrePlatillo}
-            </span>
-            <span className="shrink-0 whitespace-nowrap tabular-nums">{formatCurrency(item.subtotal)}</span>
-          </div>
-        ))}
+      <div className="space-y-1.5 border-b border-dashed border-slate-500 py-2">
+        {ticket.venta.detalles.map((item) => {
+          const parsed = parsearNotasPersonalizacion(item.notas);
+          return (
+            <div
+              key={item.id}
+              className={parsed.esCombo ? 'ml-3 border-l-2 border-slate-400 pl-2' : undefined}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="min-w-0 break-words">
+                  {parsed.esCombo && <span className="font-bold">↳ [Combo] </span>}
+                  {item.cantidad}x {item.nombrePlatillo}
+                </span>
+                <span className="shrink-0 whitespace-nowrap tabular-nums">
+                  {formatCurrency(item.subtotal)}
+                </span>
+              </div>
+              {parsed.cambios.length > 0 && (
+                <div className="mt-0.5 ml-2 space-y-0.5 border-l border-slate-400 pl-2 text-[11px] text-slate-700">
+                  {parsed.cambios.map((cambio, idx) => (
+                    <p key={idx} className="break-words">
+                      ↳ {cambio}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
         <div className="flex items-start justify-between gap-2 border-t border-dotted border-slate-400 pt-1 font-semibold">
           <span className="min-w-0 break-words">Envío ({ticket.entrega.zonaNombre})</span>
           <span className="shrink-0 whitespace-nowrap tabular-nums">

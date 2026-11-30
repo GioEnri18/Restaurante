@@ -396,6 +396,8 @@ class PublicPedidosService {
             cantidad: i.cantidad,
             cantidadCortesia: 0,
             notas: i.notas,
+            tipoPapas: i.tipoPapas ?? null,
+            esBebidaCombo: Boolean(i.esBebidaCombo),
           })),
         );
 

@@ -64,6 +64,8 @@ const confirmarVentaSchema = z
             .max(env.VENTA_MAX_CANTIDAD_POR_LINEA, `La cantidad por platillo no puede superar ${env.VENTA_MAX_CANTIDAD_POR_LINEA}`),
         notas: z.string().trim().max(250).optional(),
         cantidadCortesia: z.number().int().nonnegative().optional(),
+        tipoPapas: z.enum(['FRANCESA', 'PAPOTAS']).optional().nullable(),
+        esBebidaCombo: z.boolean().optional(),
     }))
         .min(1, 'Agrega al menos un platillo al carrito')
         .max(env.VENTA_MAX_LINEAS, `El pedido no puede tener más de ${env.VENTA_MAX_LINEAS} líneas`),

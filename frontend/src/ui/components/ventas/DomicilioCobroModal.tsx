@@ -302,6 +302,8 @@ export const DomicilioCobroModal: React.FC<DomicilioCobroModalProps> = ({
           cantidad: i.cantidad,
           cantidadCortesia: i.cantidadCortesia ?? 0,
           notas: i.notas.trim() || null,
+          ...(i.tipoPapas ? { tipoPapas: i.tipoPapas } : {}),
+          ...(i.esBebidaCombo ? { esBebidaCombo: true } : {}),
         })),
       });
 

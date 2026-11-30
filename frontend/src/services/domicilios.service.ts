@@ -10,6 +10,7 @@ import {
   PaginationMeta,
   PedidoDomicilioModel,
   TicketImprimibleModel,
+  TipoPapas,
   ZonaEntregaModel,
 } from '../models';
 import { buildQueryString, httpClient } from './httpClient';
@@ -54,6 +55,8 @@ export interface CrearPedidoDomicilioPayload {
     cantidad: number;
     cantidadCortesia?: number;
     notas?: string | null;
+    tipoPapas?: TipoPapas | null;
+    esBebidaCombo?: boolean;
   }>;
 }
 

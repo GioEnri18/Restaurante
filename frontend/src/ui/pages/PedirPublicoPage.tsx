@@ -22,7 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { env } from '../../config/env';
-import { EstadoPedidoDomicilio, TipoEntregaPedido } from '../../models';
+import { EstadoPedidoDomicilio, TipoEntregaPedido, TipoPapas } from '../../models';
 import {
   MenuPublicoModel,
   PedidoPublicoSeguimientoModel,
@@ -31,15 +31,30 @@ import {
 } from '../../services/publicPedidos.service';
 import { generarUuid } from '../../utils/idempotency';
 import { formatCurrency, formatDateTime } from '../../utils/formatters';
+import {
+  calcularPrecioUnitarioPersonalizado,
+  construirLineKey,
+  debeAbrirPersonalizacion,
+  etiquetaTipoPapas,
+  parsearNotasPersonalizacion,
+} from '../../utils/personalizacionPlatillo';
 import { Alert } from '../components/common/Alert';
 import { Badge } from '../components/common/Badge';
 import { FotoPlatillo } from '../components/common/FotoPlatillo';
+import {
+  ConfirmarPersonalizacionResultado,
+  PersonalizarPlatilloModal,
+} from '../components/common/PersonalizarPlatilloModal';
 import { TurnstileWidget } from '../components/common/TurnstileWidget';
 
 interface CartItemPublico {
+  lineKey: string;
   platillo: PlatilloPublicoModel;
   cantidad: number;
   notas: string;
+  tipoPapas?: TipoPapas | null;
+  esBebidaCombo?: boolean;
+  precioUnitarioEfectivo: number;
 }
 
 const PASOS_LLEVAR: Array<{ estado: EstadoPedidoDomicilio; label: string; desc: string }> = [
@@ -251,19 +266,36 @@ const SeguimientoPedidoView: React.FC<{
                   Resumen de tu pedido
                 </p>
                 <ul className="divide-y divide-slate-200 text-sm">
-                  {pedido.detalles.map((d) => (
-                    <li key={d.id} className="flex items-start justify-between gap-2 py-2">
-                      <div>
-                        <span className="font-bold text-slate-900">
-                          {d.cantidad}× {d.nombrePlatillo}
+                  {pedido.detalles.map((d) => {
+                    const parsed = parsearNotasPersonalizacion(d.notas);
+                    return (
+                      <li
+                        key={d.id}
+                        className={`flex items-start justify-between gap-2 py-2 ${
+                          parsed.esCombo ? 'ml-3 border-l-2 border-brand-400 pl-3' : ''
+                        }`}
+                      >
+                        <div>
+                          <span className="font-bold text-slate-900">
+                            {parsed.esCombo ? '↳ ' : ''}
+                            {d.cantidad}× {d.nombrePlatillo}
+                          </span>
+                          {parsed.cambios.length > 0 && (
+                            <div className="mt-0.5 space-y-0.5 border-l-2 border-slate-300 pl-2.5">
+                              {parsed.cambios.map((cambio, idx) => (
+                                <p key={idx} className="text-xs text-slate-600">
+                                  ↳ {cambio}
+                                </p>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <span className="shrink-0 font-bold text-slate-800">
+                          {formatCurrency(d.subtotal)}
                         </span>
-                        {d.notas && (
-                          <p className="text-xs text-slate-500">Nota: {d.notas}</p>
-                        )}
-                      </div>
-                      <span className="font-bold text-slate-800">{formatCurrency(d.subtotal)}</span>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                 </ul>
                 <div className="mt-3 space-y-1 border-t border-slate-200 pt-3 text-xs">
                   <div className="flex justify-between text-slate-600">
@@ -354,6 +386,9 @@ const MenuPublicoOrdenView: React.FC<{
 
   // Carrito y formulario (PII estrictamente en memoria local, nunca en sessionStorage)
   const [carrito, setCarrito] = useState<CartItemPublico[]>([]);
+  const [platilloPersonalizar, setPlatilloPersonalizar] = useState<PlatilloPublicoModel | null>(
+    null,
+  );
   const [tipoEntrega, setTipoEntrega] = useState<TipoEntregaPedido>('LLEVAR');
   const [zonaEntregaId, setZonaEntregaId] = useState<number | ''>('');
   const [nombre, setNombre] = useState('');
@@ -418,42 +453,110 @@ const MenuPublicoOrdenView: React.FC<{
 
   const cantidadPorPlatillo = useMemo(() => {
     const map = new Map<number, number>();
-    for (const item of carrito) map.set(item.platillo.id, item.cantidad);
+    for (const item of carrito) {
+      map.set(item.platillo.id, (map.get(item.platillo.id) ?? 0) + item.cantidad);
+    }
     return map;
   }, [carrito]);
 
-  const agregarAlCarrito = (platillo: PlatilloPublicoModel) => {
+  const agregarPersonalizadoAlCarrito = (
+    platillo: PlatilloPublicoModel,
+    opciones?: {
+      cantidad?: number;
+      tipoPapas?: TipoPapas | null;
+      esBebidaCombo?: boolean;
+      notas?: string;
+    },
+  ) => {
+    const cantidad = Math.max(1, Math.floor(opciones?.cantidad ?? 1));
+    const tipoPapas = opciones?.tipoPapas ?? null;
+    const esBebidaCombo = Boolean(opciones?.esBebidaCombo);
+    const notaNueva = (opciones?.notas ?? '').trim();
+    const lineKey = construirLineKey(platillo.id, tipoPapas, esBebidaCombo);
+    const precioUnitarioEfectivo = calcularPrecioUnitarioPersonalizado(platillo, {
+      tipoPapas,
+      esBebidaCombo,
+    });
+
     setErrorForm(null);
     idempotencyRef.current = generarUuid();
     setCarrito((prev) => {
-      const idx = prev.findIndex((i) => i.platillo.id === platillo.id);
+      const idx = prev.findIndex((i) => i.lineKey === lineKey);
       if (idx >= 0) {
         const copia = [...prev];
-        copia[idx] = { ...copia[idx], cantidad: Math.min(25, copia[idx].cantidad + 1) };
+        const actual = copia[idx];
+        const notasCombinadas = notaNueva
+          ? actual.notas.trim()
+            ? actual.notas.toLowerCase().includes(notaNueva.toLowerCase())
+              ? actual.notas
+              : `${actual.notas.trim()}, ${notaNueva}`
+            : notaNueva
+          : actual.notas;
+        copia[idx] = {
+          ...actual,
+          cantidad: Math.min(25, actual.cantidad + cantidad),
+          notas: notasCombinadas,
+          precioUnitarioEfectivo,
+        };
         return copia;
       }
-      return [...prev, { platillo, cantidad: 1, notas: '' }];
+      return [
+        ...prev,
+        {
+          lineKey,
+          platillo,
+          cantidad: Math.min(25, cantidad),
+          notas: notaNueva,
+          ...(tipoPapas ? { tipoPapas } : {}),
+          ...(esBebidaCombo ? { esBebidaCombo: true } : {}),
+          precioUnitarioEfectivo,
+        },
+      ];
     });
   };
 
-  const cambiarCantidad = (platilloId: number, delta: number) => {
+  const agregarAlCarrito = (platillo: PlatilloPublicoModel) => {
+    if (debeAbrirPersonalizacion(platillo, menu?.platillos ?? [])) {
+      setPlatilloPersonalizar(platillo);
+      return;
+    }
+    agregarPersonalizadoAlCarrito(platillo);
+  };
+
+  const handleConfirmarPersonalizacion = ({
+    platillo,
+    cantidad,
+    tipoPapas,
+    bebidaCombo,
+    notas,
+  }: ConfirmarPersonalizacionResultado<PlatilloPublicoModel>) => {
+    agregarPersonalizadoAlCarrito(platillo, { cantidad, tipoPapas, notas });
+    if (bebidaCombo) {
+      agregarPersonalizadoAlCarrito(bebidaCombo, { cantidad, esBebidaCombo: true });
+    }
+    setPlatilloPersonalizar(null);
+  };
+
+  const cambiarCantidadLinea = (lineKey: string, delta: number) => {
     setErrorForm(null);
     idempotencyRef.current = generarUuid();
     setCarrito((prev) =>
       prev
         .map((i) =>
-          i.platillo.id === platilloId
-            ? { ...i, cantidad: Math.min(25, i.cantidad + delta) }
-            : i,
+          i.lineKey === lineKey ? { ...i, cantidad: Math.min(25, i.cantidad + delta) } : i,
         )
         .filter((i) => i.cantidad > 0),
     );
   };
 
-  const actualizarNotaItem = (platilloId: number, notas: string) => {
-    setCarrito((prev) =>
-      prev.map((i) => (i.platillo.id === platilloId ? { ...i, notas } : i)),
-    );
+  const cambiarCantidadPorPlatillo = (platilloId: number, delta: number) => {
+    const ultimaLinea = [...carrito].reverse().find((i) => i.platillo.id === platilloId);
+    if (!ultimaLinea) return;
+    cambiarCantidadLinea(ultimaLinea.lineKey, delta);
+  };
+
+  const actualizarNotaItem = (lineKey: string, notas: string) => {
+    setCarrito((prev) => prev.map((i) => (i.lineKey === lineKey ? { ...i, notas } : i)));
   };
 
   const zonaSeleccionada = useMemo(() => {
@@ -466,7 +569,10 @@ const MenuPublicoOrdenView: React.FC<{
     [carrito],
   );
   const subtotalPlatillos = useMemo(
-    () => Math.round(carrito.reduce((acc, i) => acc + i.platillo.precioVenta * i.cantidad, 0) * 100) / 100,
+    () =>
+      Math.round(
+        carrito.reduce((acc, i) => acc + i.precioUnitarioEfectivo * i.cantidad, 0) * 100,
+      ) / 100,
     [carrito],
   );
   const costoEnvio = tipoEntrega === 'DELIVERY' ? (zonaSeleccionada?.costoEnvio ?? 0) : 0;
@@ -539,6 +645,8 @@ const MenuPublicoOrdenView: React.FC<{
           platilloId: i.platillo.id,
           cantidad: i.cantidad,
           notas: i.notas.trim() || null,
+          ...(i.tipoPapas ? { tipoPapas: i.tipoPapas } : {}),
+          ...(i.esBebidaCombo ? { esBebidaCombo: true } : {}),
         })),
       });
       setCarrito([]);
@@ -767,7 +875,7 @@ const MenuPublicoOrdenView: React.FC<{
                             <button
                               type="button"
                               aria-label={`Quitar uno de ${p.nombre}`}
-                              onClick={() => cambiarCantidad(p.id, -1)}
+                              onClick={() => cambiarCantidadPorPlatillo(p.id, -1)}
                               className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
                             >
                               <Minus className="h-4 w-4" aria-hidden="true" />
@@ -778,7 +886,7 @@ const MenuPublicoOrdenView: React.FC<{
                             <button
                               type="button"
                               aria-label={`Agregar uno más de ${p.nombre}`}
-                              onClick={() => cambiarCantidad(p.id, 1)}
+                              onClick={() => agregarAlCarrito(p)}
                               className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-700 text-white hover:bg-brand-800"
                             >
                               <Plus className="h-4 w-4" aria-hidden="true" />
@@ -816,39 +924,76 @@ const MenuPublicoOrdenView: React.FC<{
                 </div>
               ) : (
                 <div className="max-h-64 space-y-2.5 overflow-y-auto pr-1">
-                  {carrito.map((item) => (
-                    <div
-                      key={item.platillo.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="font-bold text-slate-900">
-                          {item.cantidad}× {item.platillo.nombre}
+                  {carrito.map((item) => {
+                    const etiquetaPapas = etiquetaTipoPapas(item.tipoPapas);
+                    const ahorroCombo = item.esBebidaCombo
+                      ? Math.max(
+                          0,
+                          Math.round(
+                            (item.platillo.precioVenta - item.precioUnitarioEfectivo) * 100,
+                          ) / 100,
+                        )
+                      : 0;
+                    return (
+                      <div
+                        key={item.lineKey}
+                        className={`rounded-xl border p-3 text-xs ${
+                          item.esBebidaCombo
+                            ? 'ml-3 border-brand-300 border-l-4 bg-brand-50/50'
+                            : 'border-slate-200 bg-slate-50/70'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900">
+                              {item.esBebidaCombo && (
+                                <span className="mr-1 text-brand-700" aria-hidden="true">
+                                  ↳
+                                </span>
+                              )}
+                              {item.cantidad}× {item.platillo.nombre}
+                            </div>
+                            {item.esBebidaCombo && ahorroCombo > 0 && (
+                              <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+                                <span className="text-slate-400 line-through">
+                                  {formatCurrency(item.platillo.precioVenta)}
+                                </span>
+                                <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-extrabold text-emerald-800">
+                                  Combo · ahorras {formatCurrency(ahorroCombo)}
+                                </span>
+                              </div>
+                            )}
+                            {etiquetaPapas && (
+                              <p className="mt-1 border-l-2 border-brand-300 pl-2 font-bold text-brand-800">
+                                ↳ {etiquetaPapas}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="font-black text-slate-800">
+                              {formatCurrency(item.precioUnitarioEfectivo * item.cantidad)}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Eliminar ${item.platillo.nombre}`}
+                              onClick={() => cambiarCantidadLinea(item.lineKey, -item.cantidad)}
+                              className="text-slate-400 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-black text-slate-800">
-                            {formatCurrency(item.platillo.precioVenta * item.cantidad)}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Eliminar ${item.platillo.nombre}`}
-                            onClick={() => cambiarCantidad(item.platillo.id, -item.cantidad)}
-                            className="text-slate-400 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
+                        <input
+                          type="text"
+                          value={item.notas}
+                          maxLength={200}
+                          onChange={(e) => actualizarNotaItem(item.lineKey, e.target.value)}
+                          placeholder="Nota opcional (ej. sin cebolla, término medio)"
+                          className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
+                        />
                       </div>
-                      <input
-                        type="text"
-                        value={item.notas}
-                        maxLength={200}
-                        onChange={(e) => actualizarNotaItem(item.platillo.id, e.target.value)}
-                        placeholder="Nota opcional (ej. sin cebolla, término medio)"
-                        className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
-                      />
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
@@ -1075,6 +1220,13 @@ const MenuPublicoOrdenView: React.FC<{
           </aside>
         </div>
       </main>
+
+      <PersonalizarPlatilloModal
+        platillo={platilloPersonalizar}
+        catalogo={menu?.platillos ?? []}
+        onClose={() => setPlatilloPersonalizar(null)}
+        onConfirm={handleConfirmarPersonalizacion}
+      />
     </div>
   );
 };

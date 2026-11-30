@@ -5,6 +5,7 @@ const { getPgErrorCode, sequelize, withTransaction } = require('../config/databa
 const {
   CajaMovimiento,
   CajaSesion,
+  Categoria,
   Cliente,
   Comanda,
   EstadoCaja,
@@ -45,6 +46,10 @@ const {
   puedeVerDatosContacto,
 } = require('../shared/utils/privacidadDomicilio');
 const { round2, round4 } = require('../shared/utils/tax');
+const {
+  resolverPrecioYNotasItem,
+  validarCupoBebidasCombo,
+} = require('../shared/utils/personalizacionPlatillo');
 const { verificarAutorizacionAnulacionDomicilio } = require('./autorizacion-supervisor.service');
 const { CheckoutService } = require('./checkout.service');
 const { ClientesDomicilioService } = require('./clientes-domicilio.service');
@@ -231,6 +236,8 @@ function calcularHuellaCreacion(userId, input) {
           cantidad: i.cantidad,
           cantidadCortesia: i.cantidadCortesia ?? 0,
           notas: i.notas?.trim() || null,
+          ...(i.tipoPapas ? { tipoPapas: i.tipoPapas } : {}),
+          ...(i.esBebidaCombo ? { esBebidaCombo: true } : {}),
         })),
       }),
     )
@@ -249,6 +256,7 @@ async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items) {
     Platillo.findAll({
       where: { id: { [Op.in]: platilloIds }, sucursalId, activo: true },
       include: [
+        { model: Categoria, as: 'categoria', attributes: ['id', 'nombre'] },
         {
           model: RecetaIngrediente,
           as: 'receta',
@@ -277,6 +285,7 @@ async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items) {
   ]);
 
   const platillosMap = new Map(platillos.map((p) => [p.id, p]));
+  validarCupoBebidasCombo(items, platillosMap);
   const menuActivo = menusActivos.find((m) => (m.platillos?.length ?? 0) > 0) ?? null;
   const preciosEspeciales = new Map();
   if (menuActivo) {
@@ -299,12 +308,17 @@ async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items) {
     if (!platillo.disponible) {
       throw new BadRequestError(`El platillo "${platillo.nombre}" no está disponible actualmente`);
     }
-    const precioUnitario = preciosEspeciales.has(platillo.id)
+    const precioBase = preciosEspeciales.has(platillo.id)
       ? preciosEspeciales.get(platillo.id)
       : round2(Number(platillo.precioVenta));
-    if (precioUnitario <= 0) {
+    if (precioBase <= 0) {
       throw new BadRequestError(`El platillo "${platillo.nombre}" no tiene precio configurado`);
     }
+    const { precioUnitario, notas: notasResueltas } = resolverPrecioYNotasItem({
+      item,
+      platillo,
+      precioBase,
+    });
 
     const cantidad = Number(item.cantidad);
     const cantidadCortesia = Number(item.cantidadCortesia ?? 0);
@@ -325,7 +339,7 @@ async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items) {
       cantidadCortesia,
       precioUnitario,
       subtotal,
-      notas: item.notas?.trim() || null,
+      notas: notasResueltas,
     });
 
     for (const rec of platillo.receta ?? []) {

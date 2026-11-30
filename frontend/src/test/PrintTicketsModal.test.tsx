@@ -255,4 +255,59 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Cocina -> Comanda Most
     );
     expect(spyWindowPrint).not.toHaveBeenCalled();
   });
+
+  it('muestra de forma tabulada los cambios de papas y bebidas en combo en factura y comandas', () => {
+    const ticketPersonalizado: TicketImprimibleModel = {
+      ...TICKET_MOCK,
+      venta: {
+        ...TICKET_MOCK.venta,
+        detalles: [
+          {
+            id: 101,
+            nombrePlatillo: 'Alitas a la barbacoa con papas',
+            cantidad: 1,
+            cantidadCortesia: 0,
+            precioUnitario: 96,
+            subtotal: 96,
+            notas: 'Papas: Papotas (+Q 6.00) | Sin cebolla',
+          },
+          {
+            id: 102,
+            nombrePlatillo: 'Horchata',
+            cantidad: 1,
+            cantidadCortesia: 0,
+            precioUnitario: 10,
+            subtotal: 10,
+            notas: '[COMBO] Bebida natural en combo (ahorro Q 5.00)',
+          },
+        ],
+      },
+    };
+
+    render(
+      <PrintTicketsModal
+        ticket={ticketPersonalizado}
+        includeFactura
+        includeComanda
+        onClose={vi.fn()}
+      />,
+    );
+
+    const paginas = Array.from(
+      document.body.querySelectorAll<HTMLElement>('.print-only-root .print-ticket-page'),
+    );
+    expect(paginas).toHaveLength(3);
+
+    // Factura incluye los cambios tabulados y la bebida en combo
+    expect(paginas[0].textContent).toContain('↳ Papas: Papotas (+Q 6.00)');
+    expect(paginas[0].textContent).toContain('↳ Nota: Sin cebolla');
+    expect(paginas[0].textContent).toContain('↳ [Combo] 1x Horchata');
+    expect(paginas[0].textContent).toContain('↳ Bebida natural en combo (ahorro Q 5.00)');
+
+    // Comanda Cocina y Comanda Mostrador también destacan cambios y combo tabulados
+    expect(paginas[1].textContent).toContain('↳ Papas: Papotas (+Q 6.00)');
+    expect(paginas[1].textContent).toContain('↳ [COMBO] [1] Horchata');
+    expect(paginas[2].textContent).toContain('↳ Papas: Papotas (+Q 6.00)');
+    expect(paginas[2].textContent).toContain('↳ [COMBO] [1] Horchata');
+  });
 });

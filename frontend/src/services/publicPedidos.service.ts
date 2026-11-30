@@ -1,5 +1,5 @@
 import { env } from '../config/env';
-import { EstadoPedidoDomicilio, TipoEntregaPedido } from '../models';
+import { EstadoPedidoDomicilio, TipoEntregaPedido, TipoPapas } from '../models';
 import { buildQueryString } from './httpClient';
 
 export interface SucursalPublicaModel {
@@ -67,6 +67,8 @@ export interface CrearPedidoPublicoPayload {
     platilloId: number;
     cantidad: number;
     notas?: string | null;
+    tipoPapas?: TipoPapas | null;
+    esBebidaCombo?: boolean;
   }>;
 }
 

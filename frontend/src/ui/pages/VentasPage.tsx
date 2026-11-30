@@ -6,9 +6,18 @@ import { ventasService } from '../../services/ventas.service';
 import { useAuthStore } from '../../store/auth.store';
 import { useCartStore } from '../../store/cart.store';
 import { generarUuid } from '../../utils/idempotency';
+import {
+  debeAbrirPersonalizacion,
+  obtenerLineKey,
+  obtenerPrecioUnitarioItem,
+} from '../../utils/personalizacionPlatillo';
 import { calcularFaltantesPedido } from '../../utils/stockPedido';
 import { calcularIvaIncluido } from '../../utils/formatters';
 import { Alert } from '../components/common/Alert';
+import {
+  ConfirmarPersonalizacionResultado,
+  PersonalizarPlatilloModal,
+} from '../components/common/PersonalizarPlatilloModal';
 import {
   NuevaCategoriaModal,
   NuevaCategoriaPayload,
@@ -35,6 +44,7 @@ export const VentasPage: React.FC = () => {
     mesaId,
     nombreTurno,
     addItem,
+    addItemPersonalizado,
     updateQty,
     updateNotes,
     removeItem,
@@ -55,6 +65,7 @@ export const VentasPage: React.FC = () => {
   const [selectedCat, setSelectedCat] = useState<number | 'ESPECIAL' | null>(null);
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [infoPlatillo, setInfoPlatillo] = useState<PlatilloModel | null>(null);
+  const [platilloPersonalizar, setPlatilloPersonalizar] = useState<PlatilloModel | null>(null);
   const [platilloModalOpen, setPlatilloModalOpen] = useState(false);
   const [catModalOpen, setCatModalOpen] = useState(false);
 
@@ -144,7 +155,9 @@ export const VentasPage: React.FC = () => {
 
   const qtyByPlatillo = useMemo(() => {
     const map = new Map<number, number>();
-    for (const i of items) map.set(i.platillo.id, i.cantidad);
+    for (const i of items) {
+      map.set(i.platillo.id, (map.get(i.platillo.id) ?? 0) + i.cantidad);
+    }
     return map;
   }, [items]);
 
@@ -189,22 +202,63 @@ export const VentasPage: React.FC = () => {
     [menu, mesaId],
   );
 
-  const [cortesias, setCortesias] = useState<Record<number, number>>({});
-  const itemsCobro = items.map((item) => ({
-    ...item, cantidadCortesia: Math.min(item.cantidad, cortesias[item.platillo.id] ?? 0),
-  }));
+  const [cortesias, setCortesias] = useState<Record<string, number>>({});
+  const itemsCobro = items.map((item) => {
+    const key = obtenerLineKey(item);
+    return {
+      ...item,
+      lineKey: key,
+      cantidadCortesia: Math.min(item.cantidad, cortesias[key] ?? 0),
+    };
+  });
   const totals = {
     ...getTotals(),
-    ...calcularIvaIncluido(itemsCobro.reduce((total, item) => total
-      + (item.cantidad - item.cantidadCortesia) * item.platillo.precioVenta, 0)),
+    ...calcularIvaIncluido(
+      itemsCobro.reduce(
+        (total, item) =>
+          total + (item.cantidad - item.cantidadCortesia) * obtenerPrecioUnitarioItem(item),
+        0,
+      ),
+    ),
   };
   const faltantesPedido = useMemo(() => calcularFaltantesPedido(items, menu?.platillos ?? []), [items, menu]);
-  const cambiarCortesia = (id: number, cantidad: number) => setCortesias((prev) => ({ ...prev, [id]: cantidad }));
-  const quitarLinea = (id: number) => { cambiarCortesia(id, 0); removeItem(id); };
-  const cambiarCantidad = (id: number, delta: number) => {
-    const proxima = (items.find((item) => item.platillo.id === id)?.cantidad ?? 0) + delta;
-    if (proxima < (cortesias[id] ?? 0)) cambiarCortesia(id, Math.max(0, proxima));
-    updateQty(id, delta);
+  const cambiarCortesia = (lineKey: string, cantidad: number) =>
+    setCortesias((prev) => ({ ...prev, [lineKey]: cantidad }));
+  const quitarLinea = (lineKey: string) => {
+    cambiarCortesia(lineKey, 0);
+    removeItem(lineKey);
+  };
+  const cambiarCantidadLinea = (lineKey: string, delta: number) => {
+    const item = items.find((i) => obtenerLineKey(i) === lineKey);
+    const proxima = (item?.cantidad ?? 0) + delta;
+    if (proxima < (cortesias[lineKey] ?? 0)) cambiarCortesia(lineKey, Math.max(0, proxima));
+    updateQty(lineKey, delta);
+  };
+  const cambiarCantidadCatalogo = (platilloId: number, delta: number) => {
+    // Desde la tarjeta del catálogo ajustamos la última línea de ese platillo
+    const linea = [...items].reverse().find((i) => i.platillo.id === platilloId);
+    if (!linea) return;
+    cambiarCantidadLinea(obtenerLineKey(linea), delta);
+  };
+  const handleSeleccionarPlatillo = (platillo: PlatilloModel) => {
+    if (debeAbrirPersonalizacion(platillo, menu?.platillos ?? [])) {
+      setPlatilloPersonalizar(platillo);
+      return;
+    }
+    addItem(platillo);
+  };
+  const handleConfirmarPersonalizacion = ({
+    platillo,
+    cantidad,
+    tipoPapas,
+    bebidaCombo,
+    notas,
+  }: ConfirmarPersonalizacionResultado<PlatilloModel>) => {
+    addItemPersonalizado(platillo, { cantidad, tipoPapas, notas });
+    if (bebidaCombo) {
+      addItemPersonalizado(bebidaCombo, { cantidad, esBebidaCombo: true });
+    }
+    setPlatilloPersonalizar(null);
   };
 
   const abrirCobro = () => {
@@ -333,8 +387,8 @@ export const VentasPage: React.FC = () => {
             setSearch('');
             setOnlyAvailable(false);
           }}
-          onAddItem={addItem}
-          onUpdateQty={cambiarCantidad}
+          onAddItem={handleSeleccionarPlatillo}
+          onUpdateQty={cambiarCantidadCatalogo}
           onVerReceta={setInfoPlatillo}
           onNuevoPlatillo={() => void abrirNuevoPlatillo()}
           onNuevaCategoria={() => setCatModalOpen(true)}
@@ -357,7 +411,7 @@ export const VentasPage: React.FC = () => {
           onSetTipoServicio={setTipoServicio}
           onSetMesaId={setMesaId}
           onSetNombreTurno={setNombreTurno}
-          onUpdateQty={cambiarCantidad}
+          onUpdateQty={cambiarCantidadLinea}
           onUpdateNotes={updateNotes}
           onRemoveItem={quitarLinea}
           onCortesia={cambiarCortesia}
@@ -390,7 +444,7 @@ export const VentasPage: React.FC = () => {
         onSetTipoServicio={setTipoServicio}
         onSetMesaId={setMesaId}
         onSetNombreTurno={setNombreTurno}
-        onUpdateQty={cambiarCantidad}
+        onUpdateQty={cambiarCantidadLinea}
         onUpdateNotes={updateNotes}
         onRemoveItem={quitarLinea}
         onCortesia={cambiarCortesia}
@@ -403,6 +457,13 @@ export const VentasPage: React.FC = () => {
       />
 
       <PlatilloRecetaModal platillo={infoPlatillo} onClose={() => setInfoPlatillo(null)} />
+
+      <PersonalizarPlatilloModal
+        platillo={platilloPersonalizar}
+        catalogo={menu?.platillos ?? []}
+        onClose={() => setPlatilloPersonalizar(null)}
+        onConfirm={handleConfirmarPersonalizacion}
+      />
 
       <CobroModal
         open={checkoutOpen}

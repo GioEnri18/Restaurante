@@ -137,6 +137,8 @@ const itemPedidoSchema = z
       .max(env.VENTA_MAX_CANTIDAD_POR_LINEA, `Máximo ${env.VENTA_MAX_CANTIDAD_POR_LINEA} unidades por platillo`),
     cantidadCortesia: z.number().int().min(0).default(0),
     notas: z.string().trim().max(250).optional().nullable(),
+    tipoPapas: z.enum(['FRANCESA', 'PAPOTAS']).optional().nullable(),
+    esBebidaCombo: z.boolean().optional(),
   })
   .refine((i) => i.cantidadCortesia <= i.cantidad, {
     message: 'Las cortesías no pueden superar la cantidad del platillo',

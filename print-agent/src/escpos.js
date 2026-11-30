@@ -120,20 +120,67 @@ function dividirTexto(texto, ancho) {
   return lineas;
 }
 
-function parColumnas(izq, der, columnas = 48) {
+function parColumnas(izq, der, columnas = 48, sangriaContinuacion = '') {
   const derecha = String(der ?? '');
   const maxIzq = Math.max(10, columnas - derecha.length - 1);
-  const lineasIzq = dividirTexto(izq, maxIzq);
+  const textoIzq = String(izq ?? '');
+  const prefijoEspacios = textoIzq.match(/^(\s+)/)?.[1] || '';
+  const lineasIzq = dividirTexto(textoIzq.trim(), Math.max(8, maxIzq - prefijoEspacios.length));
   const salida = [];
   lineasIzq.forEach((l, idx) => {
+    const lineaConSangria = idx === 0 ? `${prefijoEspacios}${l}` : `${sangriaContinuacion || prefijoEspacios}${l}`;
     if (idx === 0) {
-      const espacios = Math.max(1, columnas - l.length - derecha.length);
-      salida.push(linea(`${l}${' '.repeat(espacios)}${derecha}`));
+      const espacios = Math.max(1, columnas - lineaConSangria.length - derecha.length);
+      salida.push(linea(`${lineaConSangria}${' '.repeat(espacios)}${derecha}`));
     } else {
-      salida.push(linea(l));
+      salida.push(linea(lineaConSangria));
     }
   });
   return Buffer.concat(salida);
+}
+
+/**
+ * Descompone notas estructuradas ("Papas: Papotas (+Q 6.00) | [COMBO] ... | Nota")
+ * para imprimir cambios tabulados debajo de cada platillo en tickets de 80 mm.
+ */
+function parsearNotasPersonalizacion(notas) {
+  const raw = String(notas || '').trim();
+  if (!raw) {
+    return { esCombo: false, etiquetaCombo: null, papas: null, notasAdicionales: [], cambios: [] };
+  }
+  const segmentos = raw
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  let esCombo = false;
+  let etiquetaCombo = null;
+  let papas = null;
+  const notasAdicionales = [];
+
+  for (const seg of segmentos) {
+    if (/^\[COMBO\]/i.test(seg)) {
+      esCombo = true;
+      etiquetaCombo = seg.replace(/^\[COMBO\]\s*/i, '').trim() || 'Bebida en combo';
+    } else if (/^Papas:/i.test(seg)) {
+      papas = seg;
+    } else {
+      notasAdicionales.push(seg);
+    }
+  }
+
+  const cambios = [];
+  if (papas) cambios.push(papas);
+  if (etiquetaCombo) cambios.push(etiquetaCombo);
+  for (const n of notasAdicionales) cambios.push(`NOTA: ${n}`);
+
+  return { esCombo, etiquetaCombo, papas, notasAdicionales, cambios };
+}
+
+function lineasTabuladas(texto, prefijo, columnas = 48) {
+  const ancho = Math.max(10, columnas - prefijo.length);
+  const continuacion = ' '.repeat(prefijo.length);
+  return dividirTexto(texto, ancho).map((l, idx) => linea(`${idx === 0 ? prefijo : continuacion}${l}`));
 }
 
 function generarEscPosFactura(ticket, opciones = {}) {
@@ -193,17 +240,26 @@ function generarEscPosFactura(ticket, opciones = {}) {
   chunks.push(linea(`Atendió: ${ticket.venta?.cajeroNombre || ''}`));
   chunks.push(separador(columnas, '-'));
 
-  // Detalle de productos
+  // Detalle de productos con cambios y combos tabulados como índice
   chunks.push(CMD.BOLD_ON, parColumnas('CANT / DESC', 'SUBTOTAL', columnas), CMD.BOLD_OFF);
   for (const item of ticket.venta?.detalles || []) {
     const cortesia = item.cantidadCortesia ? ` · ${item.cantidadCortesia} de cortesía` : '';
+    const parsed = parsearNotasPersonalizacion(item.notas);
+    const descripcion = parsed.esCombo
+      ? `   > [Combo] ${item.cantidad}x ${item.nombrePlatillo}${cortesia}`
+      : `${item.cantidad}x ${item.nombrePlatillo}${cortesia}`;
     chunks.push(
       parColumnas(
-        `${item.cantidad}x ${item.nombrePlatillo}${cortesia}`,
+        descripcion,
         formatearMoneda(item.subtotal),
         columnas,
+        parsed.esCombo ? '     ' : '',
       ),
     );
+    const prefijoSub = parsed.esCombo ? '     - ' : '   > ';
+    for (const cambio of parsed.cambios) {
+      chunks.push(...lineasTabuladas(cambio, prefijoSub, columnas));
+    }
   }
   if (Number(ticket.factura?.costoEnvio || 0) > 0) {
     const zona = ticket.factura.zonaEntregaNombre ? ` (${ticket.factura.zonaEntregaNombre})` : '';
@@ -303,15 +359,27 @@ function generarEscPosComanda(ticket, opciones = {}) {
 
   for (const item of ticket.venta?.detalles || []) {
     const cortesia = item.cantidadCortesia ? ` · ${item.cantidadCortesia} cortesía` : '';
+    const parsed = parsearNotasPersonalizacion(item.notas);
     chunks.push(CMD.BOLD_ON, CMD.SIZE_DOUBLE_H);
-    for (const l of dividirTexto(`[${item.cantidad}] ${item.nombrePlatillo}${cortesia}`, columnas)) {
-      chunks.push(linea(l));
+    if (parsed.esCombo) {
+      chunks.push(
+        ...lineasTabuladas(
+          `[COMBO] [${item.cantidad}] ${item.nombrePlatillo}${cortesia}`,
+          '   > ',
+          columnas,
+        ),
+      );
+    } else {
+      for (const l of dividirTexto(`[${item.cantidad}] ${item.nombrePlatillo}${cortesia}`, columnas)) {
+        chunks.push(linea(l));
+      }
     }
     chunks.push(CMD.SIZE_NORMAL, CMD.BOLD_OFF);
-    if (item.notas) {
+    if (parsed.cambios.length > 0) {
       chunks.push(CMD.BOLD_ON);
-      for (const l of dividirTexto(`  >> NOTA: ${item.notas}`, columnas)) {
-        chunks.push(linea(l));
+      const prefijoSub = parsed.esCombo ? '     - ' : '   > ';
+      for (const cambio of parsed.cambios) {
+        chunks.push(...lineasTabuladas(cambio, prefijoSub, columnas));
       }
       chunks.push(CMD.BOLD_OFF);
     }
@@ -412,9 +480,22 @@ function generarEscPosEntrega(ticket, opciones = {}) {
   chunks.push(separador(columnas, '-'));
 
   for (const item of ticket.venta?.detalles || []) {
+    const parsed = parsearNotasPersonalizacion(item.notas);
+    const descripcion = parsed.esCombo
+      ? `   > [Combo] ${item.cantidad}x ${item.nombrePlatillo}`
+      : `${item.cantidad}x ${item.nombrePlatillo}`;
     chunks.push(
-      parColumnas(`${item.cantidad}x ${item.nombrePlatillo}`, formatearMoneda(item.subtotal), columnas),
+      parColumnas(
+        descripcion,
+        formatearMoneda(item.subtotal),
+        columnas,
+        parsed.esCombo ? '     ' : '',
+      ),
     );
+    const prefijoSub = parsed.esCombo ? '     - ' : '   > ';
+    for (const cambio of parsed.cambios) {
+      chunks.push(...lineasTabuladas(cambio, prefijoSub, columnas));
+    }
   }
   chunks.push(parColumnas(`Envío (${entrega.zonaNombre})`, formatearMoneda(entrega.costoEnvio), columnas));
   chunks.push(separador(columnas, '-'));

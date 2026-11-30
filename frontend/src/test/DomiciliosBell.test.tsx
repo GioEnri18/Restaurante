@@ -193,7 +193,9 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
 
       await screen.findByRole('button', { name: /Órdenes nuevas a domicilio o para llevar \(1\)/i });
       // Primer timbre inmediato al detectar orden pendiente
-      expect(spySonido).toHaveBeenCalledTimes(1);
+      await waitFor(() => {
+        expect(spySonido).toHaveBeenCalledTimes(1);
+      });
 
       // Sigue sonando mientras el cajero no la acepta (4s y 8s)
       await vi.advanceTimersByTimeAsync(8100);

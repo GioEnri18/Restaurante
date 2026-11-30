@@ -18,6 +18,11 @@ import {
 import { env } from '../../../config/env';
 import { CartItemModel, MesaModel, TipoServicio } from '../../../models';
 import { formatCurrency } from '../../../utils/formatters';
+import {
+  etiquetaTipoPapas,
+  obtenerLineKey,
+  obtenerPrecioUnitarioItem,
+} from '../../../utils/personalizacionPlatillo';
 import { FaltanteStock } from '../../../utils/stockPedido';
 import { Field } from '../common/Field';
 import { FaltantesPedido } from './FaltantesPedido';
@@ -58,11 +63,11 @@ export interface CarritoOrdenPanelProps {
   onSetTipoServicio: (tipo: TipoServicio) => void;
   onSetMesaId: (mesaId: number | null) => void;
   onSetNombreTurno: (nombre: string) => void;
-  onUpdateQty: (platilloId: number, delta: number) => void;
-  onUpdateNotes: (platilloId: number, notas: string) => void;
-  onRemoveItem: (platilloId: number) => void;
+  onUpdateQty: (lineKey: string, delta: number) => void;
+  onUpdateNotes: (lineKey: string, notas: string) => void;
+  onRemoveItem: (lineKey: string) => void;
   onClearCart: () => void;
-  onCortesia: (id: number, cantidad: number) => void;
+  onCortesia: (lineKey: string, cantidad: number) => void;
   onAbrirCobro: () => void;
 }
 
@@ -93,10 +98,10 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
   onCortesia,
   onAbrirCobro,
 }) => {
-  const [expandedNoteId, setExpandedNoteId] = useState<number | null>(null);
+  const [expandedNoteKey, setExpandedNoteKey] = useState<string | null>(null);
   const isSheet = mode === 'sheet';
 
-  const toggleNotaRapida = (platilloId: number, currentNotas: string, chip: string) => {
+  const toggleNotaRapida = (lineKey: string, currentNotas: string, chip: string) => {
     const partes = currentNotas
       .split(',')
       .map((s) => s.trim())
@@ -105,7 +110,7 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
     const next = exists
       ? partes.filter((p) => p.toLowerCase() !== chip.toLowerCase())
       : [...partes, chip];
-    onUpdateNotes(platilloId, next.join(', '));
+    onUpdateNotes(lineKey, next.join(', '));
   };
 
   const cardContent = (
@@ -290,20 +295,55 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
             </div>
           ) : (
             items.map((item) => {
-              const notesOpen = expandedNoteId === item.platillo.id || item.notas.length > 0;
+              const lineKey = obtenerLineKey(item);
+              const precioUnitario = obtenerPrecioUnitarioItem(item);
+              const ahorroCombo = item.esBebidaCombo
+                ? Math.max(0, Math.round((item.platillo.precioVenta - precioUnitario) * 100) / 100)
+                : 0;
+              const etiquetaPapas = etiquetaTipoPapas(item.tipoPapas);
+              const notesOpen = expandedNoteKey === lineKey || item.notas.length > 0;
               return (
-                <div key={item.platillo.id} className="py-3">
+                <div
+                  key={lineKey}
+                  className={
+                    item.esBebidaCombo
+                      ? 'ml-3 border-l-2 border-brand-400 bg-brand-50/40 py-2.5 pl-3 pr-1'
+                      : 'py-3'
+                  }
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-extrabold text-slate-900">
+                        {item.esBebidaCombo && (
+                          <span className="mr-1 font-bold text-brand-700" aria-hidden="true">
+                            ↳
+                          </span>
+                        )}
                         {item.platillo.nombre}
                       </p>
-                      <p className="text-xs text-slate-500">
-                        {formatCurrency(item.platillo.precioVenta)} × {item.cantidad}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                        <span>
+                          {formatCurrency(precioUnitario)} × {item.cantidad}
+                        </span>
+                        {item.esBebidaCombo && ahorroCombo > 0 && (
+                          <>
+                            <span className="line-through text-slate-400">
+                              {formatCurrency(item.platillo.precioVenta)}
+                            </span>
+                            <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                              Combo · ahorra {formatCurrency(ahorroCombo)}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      {etiquetaPapas && (
+                        <p className="mt-1 pl-3 text-xs font-bold text-brand-800 border-l-2 border-brand-300">
+                          ↳ {etiquetaPapas}
+                        </p>
+                      )}
                     </div>
                     <p className="shrink-0 text-sm font-black text-slate-900">
-                      {formatCurrency(item.platillo.precioVenta * (item.cantidad - (item.cantidadCortesia ?? 0)))}
+                      {formatCurrency(precioUnitario * (item.cantidad - (item.cantidadCortesia ?? 0)))}
                     </p>
                   </div>
 
@@ -311,7 +351,7 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => onUpdateQty(item.platillo.id, -1)}
+                        onClick={() => onUpdateQty(lineKey, -1)}
                         aria-label={`Restar una unidad de ${item.platillo.nombre}`}
                         className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:bg-slate-200"
                       >
@@ -322,7 +362,7 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
                       </span>
                       <button
                         type="button"
-                        onClick={() => onUpdateQty(item.platillo.id, 1)}
+                        onClick={() => onUpdateQty(lineKey, 1)}
                         aria-label={`Sumar una unidad de ${item.platillo.nombre}`}
                         className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:bg-slate-200"
                       >
@@ -334,9 +374,7 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          setExpandedNoteId(
-                            expandedNoteId === item.platillo.id ? null : item.platillo.id,
-                          )
+                          setExpandedNoteKey(expandedNoteKey === lineKey ? null : lineKey)
                         }
                         aria-label={`Notas de cocina para ${item.platillo.nombre}`}
                         className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition ${
@@ -350,7 +388,7 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onRemoveItem(item.platillo.id)}
+                        onClick={() => onRemoveItem(lineKey)}
                         aria-label={`Quitar ${item.platillo.nombre} del pedido`}
                         className="flex h-11 w-11 items-center justify-center rounded-xl text-red-600 transition hover:bg-red-50"
                         title="Quitar ítem"
@@ -363,14 +401,14 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                     <label className="flex items-center gap-2">
                       <input type="checkbox" checked={Boolean(item.cantidadCortesia)}
-                        onChange={(e) => onCortesia(item.platillo.id, e.target.checked ? 1 : 0)} />
+                        onChange={(e) => onCortesia(lineKey, e.target.checked ? 1 : 0)} />
                       Cortesía
                     </label>
                     {!!item.cantidadCortesia && item.cantidad > 1 && (
                       <label className="flex items-center gap-1">
                         Unidades de cortesía
                         <input type="number" min={1} max={item.cantidad} value={item.cantidadCortesia}
-                          onChange={(e) => onCortesia(item.platillo.id, Math.max(1, Math.min(item.cantidad, Math.floor(Number(e.target.value)))))}
+                          onChange={(e) => onCortesia(lineKey, Math.max(1, Math.min(item.cantidad, Math.floor(Number(e.target.value)))))}
                           className="w-16 rounded border border-slate-300 px-2 py-1" />
                       </label>
                     )}
@@ -381,7 +419,7 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
                         <input
                           type="text"
                           value={item.notas}
-                          onChange={(e) => onUpdateNotes(item.platillo.id, e.target.value)}
+                          onChange={(e) => onUpdateNotes(lineKey, e.target.value)}
                           placeholder="Indicaciones para cocina..."
                           className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs font-medium outline-none focus:border-amber-400"
                         />
@@ -393,7 +431,7 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
                             <button
                               key={chip}
                               type="button"
-                              onClick={() => toggleNotaRapida(item.platillo.id, item.notas, chip)}
+                              onClick={() => toggleNotaRapida(lineKey, item.notas, chip)}
                               className={`rounded-md px-2 py-0.5 text-xs font-bold transition ${
                                 active
                                   ? 'bg-amber-700 text-white'
