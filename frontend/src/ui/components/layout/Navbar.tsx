@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { env } from '../../../config/env';
 import { useAuthStore } from '../../../store/auth.store';
+import { DomiciliosBell } from '../domicilios/DomiciliosBell';
 
 interface NavbarProps {
   sidebarCollapsed: boolean;
@@ -81,6 +82,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
+        <DomiciliosBell />
         {isAdmin && alertasMenusCount > 0 && (
           <Link
             to="/menus-especiales"
