@@ -23,6 +23,7 @@ interface PrintTicketsModalProps {
   includeComanda?: boolean;
   includeEntrega?: boolean;
   autoPrint?: boolean;
+  reimpresionComanda?: boolean;
   onClose: () => void;
 }
 
@@ -177,6 +178,9 @@ function renderComandaContenido(
         <p className="text-base font-black tracking-wide">{titulo}</p>
         <p className="mt-0.5 text-sm font-bold">{ticket.comanda.numeroComanda}</p>
         {esReimpresion && <p className="text-xs font-bold">REIMPRESIÓN</p>}
+        {titulo === 'COMANDA MOSTRADOR' && ticket.entrega?.modalidadPago === 'CONTRA_ENTREGA' && (
+          <p className="mt-1 text-xs font-black">PENDIENTE DE PAGO</p>
+        )}
         <p className="mt-1 text-sm font-bold uppercase">
           {ticket.comanda.tipoServicio === 'MOSTRADOR'
             ? 'EN MOSTRADOR'
@@ -346,6 +350,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   includeComanda = true,
   includeEntrega = true,
   autoPrint = false,
+  reimpresionComanda,
   onClose,
 }) => {
   const titleId = useId();
@@ -354,6 +359,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   const onCloseRef = useRef(onClose);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const mouseDownOnBackdropRef = useRef(false);
+  const ultimoIntentoRef = useRef<TicketImprimibleModel | null>(null);
 
   const [imprimiendo, setImprimiendo] = useState(false);
   const [impreso, setImpreso] = useState(false);
@@ -393,6 +399,8 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
     if (ticket) {
       setConfigImpresoras(leerConfigImpresoras());
       void detectarAgente();
+    } else {
+      ultimoIntentoRef.current = null;
     }
   }, [ticket, detectarAgente]);
 
@@ -407,7 +415,8 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   const mostrarComandaMostrador = Boolean(
     ticket?.comanda && includeComanda && (includeFactura || mostrarEntrega),
   );
-  const esReimpresionComanda = Boolean(!includeFactura && !mostrarEntrega);
+  const soloComandaCocina = mostrarComandaCocina && !includeFactura && !mostrarEntrega;
+  const esReimpresionComanda = reimpresionComanda ?? soloComandaCocina;
 
   const hojasOrdenadas: TicketHoja[] = [];
   if (ticket) {
@@ -449,6 +458,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
 
   const imprimirTodoUnClic = useCallback(async () => {
     if (!ticket || hojasOrdenadas.length === 0) return;
+    ultimoIntentoRef.current = ticket;
     setErrorImpresion(null);
 
     const targetCaja = agenteConectado ? configImpresoras.caja : null;
@@ -494,7 +504,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
         } else {
           // Una sola impresora asignada: envía 1. Factura/Entrega -> 2. Comanda Cocina -> 3. Comanda Mostrador en un solo envío con 3 cortes
           const targetUnico =
-            (esReimpresionComanda && mostrarComandaCocina && targetCocina) ||
+            (soloComandaCocina && targetCocina) ||
             targetCaja ||
             targetCocina!;
           await printAgentService.imprimirTicket({
@@ -534,6 +544,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
     configImpresoras,
     includeFactura,
     esReimpresionComanda,
+    soloComandaCocina,
     mostrarComandaCocina,
     mostrarComandaMostrador,
     mostrarEntrega,
@@ -541,13 +552,13 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
 
   // Auto-impresión solo si está activada en env y el agente local no está pendiente de detección
   useEffect(() => {
-    if (ticket && autoPrint && env.AUTO_PRINT_ENABLED && !cargandoAgente && !impreso) {
+    if (ticket && autoPrint && env.AUTO_PRINT_ENABLED && !cargandoAgente) {
       const timer = setTimeout(() => {
-        void imprimirTodoUnClic();
+        if (ultimoIntentoRef.current !== ticket) void imprimirTodoUnClic();
       }, 350);
       return () => clearTimeout(timer);
     }
-  }, [ticket, autoPrint, cargandoAgente, impreso, imprimirTodoUnClic]);
+  }, [ticket, autoPrint, cargandoAgente, imprimirTodoUnClic]);
 
   useEffect(() => {
     if (!ticket) return;
@@ -640,13 +651,13 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 id={titleId} className="text-lg font-bold text-slate-900">
-                  {includeComanda
-                    ? includeFactura
+                  {includeFactura
+                    ? mostrarComandaCocina
                       ? 'Factura y comanda de cocina'
-                      : mostrarEntrega
-                        ? `Tickets de pedido ${ticket.entrega?.numeroPedido ?? ''}`
-                        : `Reimpresión de comanda ${ticket.comanda?.numeroComanda ?? ''}`
-                    : `Reimpresión de factura ${ticket.factura.numeroCompleto}`}
+                      : `${autoPrint ? 'Factura' : 'Reimpresión de factura'} ${ticket.factura.numeroCompleto}`
+                    : mostrarEntrega
+                      ? `${mostrarComandaCocina ? 'Tickets de pedido' : 'Ticket de entrega'} ${ticket.entrega?.numeroPedido ?? ''}`
+                      : `${esReimpresionComanda ? 'Reimpresión de comanda' : 'Comanda de cocina'} ${ticket.comanda?.numeroComanda ?? ''}`}
                 </h3>
                 {impreso && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">

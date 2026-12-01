@@ -71,7 +71,6 @@ export const VentasPage: React.FC = () => {
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
-  const [incluirFacturaTicket, setIncluirFacturaTicket] = useState(true);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState<string>('');
 
@@ -301,7 +300,6 @@ export const VentasPage: React.FC = () => {
     setCartNotice(null);
     setIdempotencyKey('');
     setCheckoutOpen(false);
-    setIncluirFacturaTicket(true);
     setUltimoTicket(ticket);
     setTicketImprimir(ticket);
     await cargarMenu();
@@ -310,19 +308,16 @@ export const VentasPage: React.FC = () => {
   const handlePedidoDomicilioCreado = async ({
     pedido,
     ticket,
-    incluirFactura,
     advertenciasStock,
   }: {
     pedido: { numeroPedido: string; modalidadPago: string };
-    ticket: TicketImprimibleModel;
-    incluirFactura: boolean;
+    ticket?: TicketImprimibleModel;
     advertenciasStock: Array<{ ingredienteNombre: string }>;
   }) => {
     clearCart();
     setCortesias({});
     setIdempotencyKey('');
     setDeliveryModalOpen(false);
-    setIncluirFacturaTicket(incluirFactura);
     setSuccess(
       `Pedido a domicilio ${pedido.numeroPedido} registrado (${pedido.modalidadPago === 'PREPAGADO' ? 'Prepagado' : 'Contra entrega'}).`,
     );
@@ -333,8 +328,10 @@ export const VentasPage: React.FC = () => {
     } else {
       setCartNotice(null);
     }
-    setUltimoTicket(ticket);
-    setTicketImprimir(ticket);
+    if (ticket) {
+      setUltimoTicket(ticket);
+      setTicketImprimir(ticket);
+    }
     await cargarMenu();
   };
 
@@ -489,9 +486,7 @@ export const VentasPage: React.FC = () => {
 
       <PrintTicketsModal
         ticket={ticketImprimir}
-        includeFactura={incluirFacturaTicket}
-        includeComanda
-        includeEntrega
+        includeComanda={ticketImprimir?.venta.tipoServicio !== 'DELIVERY'}
         autoPrint
         onClose={() => setTicketImprimir(null)}
       />

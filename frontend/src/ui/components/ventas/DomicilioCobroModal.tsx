@@ -12,12 +12,8 @@ import {
   TicketImprimibleModel,
   ZonaEntregaModel,
 } from '../../../models';
-import {
-  construirTicketEntregaDesdePedido,
-  domiciliosService,
-} from '../../../services/domicilios.service';
+import { domiciliosService } from '../../../services/domicilios.service';
 import { isAbortError } from '../../../services/httpClient';
-import { useAuthStore } from '../../../store/auth.store';
 import { calcularIvaIncluido, formatCurrency } from '../../../utils/formatters';
 import { Alert } from '../common/Alert';
 import { Field } from '../common/Field';
@@ -32,8 +28,7 @@ interface DomicilioCobroModalProps {
   subtotalPlatillos: number;
   onPedidoCreado: (resultado: {
     pedido: PedidoDomicilioModel;
-    ticket: TicketImprimibleModel;
-    incluirFactura: boolean;
+    ticket?: TicketImprimibleModel;
     advertenciasStock: AdvertenciaStockModel[];
   }) => Promise<void> | void;
 }
@@ -52,7 +47,6 @@ export const DomicilioCobroModal: React.FC<DomicilioCobroModalProps> = ({
   subtotalPlatillos,
   onPedidoCreado,
 }) => {
-  const sucursalUsuario = useAuthStore((s) => s.usuario?.sucursal);
 
   const [zonas, setZonas] = useState<ZonaEntregaModel[]>([]);
   const [zonaId, setZonaId] = useState<number | ''>('');
@@ -307,20 +301,9 @@ export const DomicilioCobroModal: React.FC<DomicilioCobroModalProps> = ({
         })),
       });
 
-      const sucursal = sucursalUsuario
-        ? {
-            nombre: sucursalUsuario.nombre,
-            nit: sucursalUsuario.nit,
-            direccion: sucursalUsuario.direccion,
-            telefono: sucursalUsuario.telefono,
-          }
-        : { nombre: env.APP_NAME, nit: 'CF', direccion: 'Guatemala', telefono: null };
-
-      const ticket = construirTicketEntregaDesdePedido(res.pedido, sucursal, res.ticket);
       await onPedidoCreado({
         pedido: res.pedido,
-        ticket,
-        incluirFactura: modalidadPago === 'PREPAGADO',
+        ticket: res.ticket,
         advertenciasStock: res.advertenciasStock,
       });
     } catch (err) {

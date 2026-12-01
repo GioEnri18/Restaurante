@@ -337,6 +337,9 @@ function generarEscPosComanda(ticket, opciones = {}) {
   if (esReimpresion) {
     chunks.push(linea('*** REIMPRESIÓN ***'));
   }
+  if (titulo === 'COMANDA MOSTRADOR' && ticket.entrega?.modalidadPago === 'CONTRA_ENTREGA') {
+    chunks.push(linea('PENDIENTE DE PAGO'));
+  }
   const servicio = comanda.tipoServicio === 'MOSTRADOR' ? 'EN MOSTRADOR' : comanda.tipoServicio;
   const mesa = comanda.mesaNumero ? ` - ${comanda.mesaNumero}` : '';
   chunks.push(linea(`${servicio}${mesa}`));

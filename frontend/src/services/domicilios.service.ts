@@ -80,7 +80,6 @@ interface ListadoPedidosApiResponse {
 export function construirTicketEntregaDesdePedido(
   pedido: PedidoDomicilioModel,
   sucursal: { nombre: string; nit: string; direccion: string; telefono: string | null },
-  ticketVenta?: TicketImprimibleModel,
 ): TicketImprimibleModel {
   const entrega = {
     numeroPedido: pedido.numeroPedido,
@@ -97,10 +96,6 @@ export function construirTicketEntregaDesdePedido(
     montoConQuePaga: pedido.montoConQuePaga,
     observaciones: pedido.observaciones,
   };
-
-  if (ticketVenta) {
-    return { ...ticketVenta, entrega };
-  }
 
   return {
     sucursal,
@@ -125,7 +120,7 @@ export function construirTicketEntregaDesdePedido(
     comanda: pedido.comanda
       ? {
           numeroComanda: pedido.comanda.numeroComanda,
-          tipoServicio: 'DELIVERY',
+          tipoServicio: pedido.tipoEntrega,
           mesaNumero: null,
           nombreTurno: `${pedido.numeroPedido} · ${pedido.clienteNombre}`,
           costoEnvio: pedido.costoEnvio,
@@ -138,7 +133,7 @@ export function construirTicketEntregaDesdePedido(
     entrega,
     venta: {
       id: pedido.ventaId ?? 0,
-      tipoServicio: 'DELIVERY',
+      tipoServicio: pedido.tipoEntrega,
       metodoPago: pedido.metodoPagoEsperado,
       costoEnvio: pedido.costoEnvio,
       montoRecibido: pedido.montoConQuePaga ?? pedido.total,

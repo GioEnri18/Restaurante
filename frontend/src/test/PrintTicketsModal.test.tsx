@@ -159,6 +159,8 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Cocina -> Comanda Most
       'comanda-mostrador',
     ]);
     expect(document.body.querySelector('.print-only-root')?.textContent).not.toContain('REIMPRESIÓN');
+    expect(document.body.querySelector('.print-only-root [data-ticket-tipo="comanda-mostrador"]')?.textContent)
+      .toContain('PENDIENTE DE PAGO');
   });
 
   it('al reimprimir solo factura imprime únicamente 1 hoja de Factura', async () => {
@@ -183,6 +185,47 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Cocina -> Comanda Most
 
     await user.click(screen.getByRole('button', { name: 'Imprimir ahora' }));
     expect(capturasEnPrint[0]).toEqual(['factura-cliente']);
+  });
+
+  it('envía la primera comanda automáticamente solo a Cocina y permite reintentar si falla', async () => {
+    const user = userEvent.setup();
+    guardarConfigImpresoras({
+      caja: { tipo: 'windows', nombre: 'Caja' },
+      cocina: { tipo: 'windows', nombre: 'Cocina' },
+      abrirGavetaSoloEfectivo: true,
+    });
+    vi.spyOn(printAgentService, 'verificarEstado').mockResolvedValue(true);
+    const imprimir = vi.spyOn(printAgentService, 'imprimirTicket')
+      .mockRejectedValueOnce(new Error('Impresora fuera de línea'))
+      .mockResolvedValue(undefined);
+
+    render(
+      <PrintTicketsModal
+        ticket={TICKET_MOCK}
+        includeFactura={false}
+        includeComanda
+        includeEntrega={false}
+        reimpresionComanda={false}
+        autoPrint
+        onClose={vi.fn()}
+      />,
+    );
+
+    await screen.findByText(/Impresora fuera de línea/);
+    expect(imprimir).toHaveBeenCalledTimes(1);
+    expect(imprimir).toHaveBeenCalledWith(expect.objectContaining({
+      target: { tipo: 'windows', nombre: 'Cocina' },
+      opciones: expect.objectContaining({
+        incluirComandaCocina: true,
+        incluirFactura: false,
+        incluirEntrega: false,
+        abrirGaveta: false,
+        esReimpresion: false,
+      }),
+    }));
+    await user.click(screen.getByRole('button', { name: 'Imprimir ahora' }));
+    await waitFor(() => expect(imprimir).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('Impreso')).toBeInTheDocument();
   });
 
   it('al reimprimir solo comanda imprime únicamente Comanda Cocina con marca REIMPRESIÓN', async () => {

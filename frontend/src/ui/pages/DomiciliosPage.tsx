@@ -138,7 +138,8 @@ export const DomiciliosPage: React.FC = () => {
   const [supPass, setSupPass] = useState('');
   const [ticketImprimir, setTicketImprimir] = useState<{
     ticket: TicketImprimibleModel;
-    includeFactura: boolean;
+    documento: 'recepcion' | 'cocina' | 'entrega' | 'factura';
+    automatico: boolean;
   } | null>(null);
 
   const ultimoServerTimeRef = useRef<string | null>(null);
@@ -272,6 +273,9 @@ export const DomiciliosPage: React.FC = () => {
     setFeedback(null);
     try {
       const act = await domiciliosService.actualizarEstado(pedido.id, { estadoNuevo });
+      if (estadoNuevo === 'EN_PREPARACION' && act.comanda) {
+        imprimirPedido(act, act.tipoEntrega === 'DELIVERY' ? 'recepcion' : 'cocina', true);
+      }
       setFeedback(`Pedido ${act.numeroPedido} actualizado a ${ETIQUETA_ESTADO[estadoNuevo]}.`);
       window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
       await cargarPedidos({ incremental: false });
@@ -340,7 +344,7 @@ export const DomiciliosPage: React.FC = () => {
     }
   };
 
-  const imprimirPedido = (pedido: PedidoDomicilioModel) => {
+  const imprimirPedido = (pedido: PedidoDomicilioModel, documento: 'recepcion' | 'cocina' | 'entrega', automatico = false) => {
     const sucursal = usuario?.sucursal
       ? {
           nombre: usuario.sucursal.nombre,
@@ -350,7 +354,7 @@ export const DomiciliosPage: React.FC = () => {
         }
       : { nombre: env.APP_NAME, nit: 'CF', direccion: 'Guatemala', telefono: null };
     const ticket = construirTicketEntregaDesdePedido(pedido, sucursal);
-    setTicketImprimir({ ticket, includeFactura: Boolean(pedido.venta?.factura) });
+    setTicketImprimir({ ticket, documento, automatico });
   };
 
   const botonesSiguienteEstado = useMemo(() => {
@@ -864,17 +868,29 @@ export const DomiciliosPage: React.FC = () => {
                         </button>
                       )}
 
-                      {!esVistaRepartidor && (
-                        <>
+                      {!esVistaRepartidor && p.comanda && (
+                        <button
+                          type="button"
+                          onClick={() => imprimirPedido(p, 'cocina')}
+                          aria-label={`Imprimir comanda de cocina ${p.numeroPedido}`}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          <Printer className="h-4 w-4" aria-hidden="true" />
+                          Comanda
+                        </button>
+                      )}
+                      {p.tipoEntrega === 'DELIVERY' && (p.estado === 'EN_RUTA' || (!esVistaRepartidor && p.estado === 'ENTREGADO')) && (
                           <button
                             type="button"
-                            onClick={() => imprimirPedido(p)}
+                            onClick={() => imprimirPedido(p, 'entrega')}
                             aria-label={`Imprimir ticket de entrega ${p.numeroPedido}`}
-                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-300 px-2.5 text-slate-700 hover:bg-slate-100"
-                            title="Imprimir ticket de entrega"
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
                           >
                             <Printer className="h-4 w-4" aria-hidden="true" />
+                            Ticket de entrega
                           </button>
+                      )}
+                      {!esVistaRepartidor && (
                           <button
                             type="button"
                             onClick={() => void abrirDetalle(p.id)}
@@ -884,7 +900,6 @@ export const DomiciliosPage: React.FC = () => {
                           >
                             <Eye className="h-4 w-4" aria-hidden="true" />
                           </button>
-                        </>
                       )}
                     </div>
                   </article>
@@ -914,7 +929,7 @@ export const DomiciliosPage: React.FC = () => {
             `Pedido ${pedido.numeroPedido} liquidado correctamente.${diferenciaLiquidacion !== 0 ? ` Diferencia registrada: ${formatCurrency(diferenciaLiquidacion)}.` : ''}`,
           );
           if (ticket) {
-            setTicketImprimir({ ticket, includeFactura: true });
+            setTicketImprimir({ ticket, documento: 'factura', automatico: true });
           }
           await cargarPedidos({ incremental: false });
         }}
@@ -1077,9 +1092,11 @@ export const DomiciliosPage: React.FC = () => {
 
       <PrintTicketsModal
         ticket={ticketImprimir?.ticket ?? null}
-        includeFactura={ticketImprimir?.includeFactura ?? false}
-        includeComanda
-        includeEntrega
+        includeFactura={ticketImprimir?.documento === 'factura'}
+        includeComanda={ticketImprimir?.documento === 'recepcion' || ticketImprimir?.documento === 'cocina'}
+        includeEntrega={ticketImprimir?.documento === 'recepcion' || ticketImprimir?.documento === 'entrega'}
+        reimpresionComanda={!ticketImprimir?.automatico}
+        autoPrint={ticketImprimir?.automatico}
         onClose={() => setTicketImprimir(null)}
       />
     </div>
