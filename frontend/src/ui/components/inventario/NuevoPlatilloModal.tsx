@@ -7,7 +7,8 @@ import { Alert } from '../common/Alert';
 import { Field } from '../common/Field';
 import { Modal } from '../common/Modal';
 import { SelectorFotoPlatillo } from '../common/SelectorFotoPlatillo';
-import { LineaRecetaForm, RecetaCampos } from './RecetaCampos';
+import { recetaParaGuardar, type LineaRecetaForm } from '../../../utils/receta';
+import { RecetaCampos } from './RecetaCampos';
 
 interface NuevoPlatilloModalProps {
   open: boolean;
@@ -68,10 +69,7 @@ export const NuevoPlatilloModal: React.FC<NuevoPlatilloModalProps> = ({
     setGuardando(true);
     try {
       const recetaPayload = receta.length
-        ? receta.map(({ ingredienteId, cantidadOz }) => ({
-            ingredienteId,
-            cantidadOz: Number(cantidadOz),
-          }))
+        ? receta.map(recetaParaGuardar)
         : undefined;
 
       const { data: platillo } = await ventasService.crearPlatillo({

@@ -8,6 +8,7 @@ import {
   BookOpen,
   Scale,
   Trash2,
+  ChartNoAxesCombined,
 } from 'lucide-react';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import {
@@ -32,7 +33,8 @@ import { ComprasPanel } from '../components/inventario/ComprasPanel';
 import { Modal } from '../components/common/Modal';
 import { FotoPlatillo } from '../components/common/FotoPlatillo';
 import { SelectorFotoPlatillo } from '../components/common/SelectorFotoPlatillo';
-import { LineaRecetaForm, RecetaCampos } from '../components/inventario/RecetaCampos';
+import { RecetaCampos } from '../components/inventario/RecetaCampos';
+import { recetaParaGuardar, type LineaRecetaForm } from '../../utils/receta';
 import { ExistenciasTable } from '../components/inventario/ExistenciasTable';
 import { AlertasStockPanel } from '../components/inventario/AlertasStockPanel';
 import { KardexTable } from '../components/inventario/KardexTable';
@@ -52,8 +54,9 @@ import {
 import { ProveedoresGrid } from '../components/inventario/ProveedoresGrid';
 import { RecetasPreciosGrid } from '../components/inventario/RecetasPreciosGrid';
 import { MermasPorIngredientePanel } from '../components/inventario/MermasPorIngredientePanel';
+import { ResumenIngredientePanel } from '../components/inventario/ResumenIngredientePanel';
 
-type Tab = 'existencias' | 'mermas' | 'compras' | 'proveedores' | 'kardex' | 'recetas';
+type Tab = 'existencias' | 'mermas' | 'compras' | 'proveedores' | 'kardex' | 'recetas' | 'resumen';
 
 export const InventarioPage: React.FC = () => {
   const canManage = useAuthStore((s) => s.can('inventario:gestionar'));
@@ -61,10 +64,12 @@ export const InventarioPage: React.FC = () => {
   const isAdmin = useAuthStore((s) => s.isAdmin());
   const canBuy = useAuthStore((s) => s.can('inventario:comprar'));
   const canAdjust = useAuthStore((s) => s.can('inventario:ajustar'));
+  const canResumen = useAuthStore((s) => s.can('inventario:ver') && s.can('reportes:ver'));
 
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = searchParams.get('tab');
   const validTabs: Tab[] = ['existencias', 'mermas', 'compras', 'proveedores', 'kardex', 'recetas'];
+  if (canResumen) validTabs.push('resumen');
   const [tab, setTab] = useState<Tab>(
     initialTab && validTabs.includes(initialTab as Tab) ? (initialTab as Tab) : 'existencias',
   );
@@ -304,6 +309,7 @@ export const InventarioPage: React.FC = () => {
     cantidad: number;
     unidad: UnidadMedida;
     precioUnitario: number;
+    cantidadUnidades?: number;
   }): Promise<boolean> => {
     setError(null);
     try {
@@ -317,6 +323,7 @@ export const InventarioPage: React.FC = () => {
             cantidad: payload.cantidad,
             unidad: payload.unidad,
             precioUnitario: payload.precioUnitario,
+            cantidadUnidades: payload.cantidadUnidades,
           },
         ],
       });
@@ -400,9 +407,10 @@ export const InventarioPage: React.FC = () => {
   };
 
   const abrirReceta = (platillo: PlatilloModel) => {
-    setRecetaLineas(platillo.receta.map(({ ingredienteId, cantidadOz }) => ({
+    setRecetaLineas(platillo.receta.map(({ ingredienteId, cantidadOz, cantidadUnidades }) => ({
       ingredienteId,
-      cantidadOz: String(cantidadOz),
+      cantidad: String(cantidadUnidades ?? cantidadOz),
+      porPiezas: Boolean(cantidadUnidades),
     })));
     setHabilitarVenta(platillo.disponible || !platillo.receta.length);
     setRecetaError(null);
@@ -415,10 +423,7 @@ export const InventarioPage: React.FC = () => {
     setRecetaError(null);
     try {
       await ventasService.actualizarPlatillo(recetaTarget.id, {
-        receta: recetaLineas.map(({ ingredienteId, cantidadOz }) => ({
-          ingredienteId,
-          cantidadOz: Number(cantidadOz),
-        })),
+        receta: recetaLineas.map(recetaParaGuardar),
         disponible: habilitarVenta,
       });
       setRecetaTarget(null);
@@ -469,6 +474,7 @@ export const InventarioPage: React.FC = () => {
       <div className="flex flex-wrap gap-2">
         {[
           { id: 'existencias', label: 'Existencias', Icon: Scale },
+          ...(canResumen ? [{ id: 'resumen', label: 'Resumen por ingrediente', Icon: ChartNoAxesCombined }] : []),
           { id: 'mermas', label: 'Mermas por ingrediente', Icon: Trash2 },
           { id: 'compras', label: 'Compras', Icon: ShoppingBag },
           { id: 'proveedores', label: 'Proveedores', Icon: Truck },
@@ -524,6 +530,7 @@ export const InventarioPage: React.FC = () => {
       )}
 
       {tab === 'mermas' && <MermasPorIngredientePanel />}
+      {tab === 'resumen' && canResumen && <ResumenIngredientePanel />}
 
       {tab === 'compras' && (
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">

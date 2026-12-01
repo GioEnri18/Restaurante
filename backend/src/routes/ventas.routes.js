@@ -133,8 +133,10 @@ const platilloSchema = z.object({
     receta: z
         .array(z.object({
         ingredienteId: z.coerce.number().int().positive(),
-        cantidadOz: z.coerce.number().min(0.0001, 'La cantidad mínima es 0.0001 oz'),
-    }))
+        cantidadOz: z.coerce.number().min(0.0001).max(999999.9999).optional(),
+        cantidadUnidades: z.coerce.number().int().min(1).max(1000000).optional(),
+    }).refine((linea) => Boolean(linea.cantidadOz) !== Boolean(linea.cantidadUnidades),
+        'Indica una cantidad en onzas o una cantidad en piezas'))
         .max(50, 'La receta no puede tener más de 50 ingredientes')
         .optional(),
 });

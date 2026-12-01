@@ -163,4 +163,8 @@ export const publicPedidosService = {
       { signal },
     );
   },
+
+  confirmarRecepcion(token: string): Promise<{ recibido: boolean }> {
+    return publicRequest(`/public/pedidos/${encodeURIComponent(token)}/recibido`, { method: 'POST' });
+  },
 };

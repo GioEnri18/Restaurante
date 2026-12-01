@@ -30,7 +30,8 @@ import {
   NuevaCategoriaModal,
   NuevaCategoriaPayload,
 } from '../components/inventario/NuevaCategoriaModal';
-import { LineaRecetaForm, RecetaCampos } from '../components/inventario/RecetaCampos';
+import { RecetaCampos } from '../components/inventario/RecetaCampos';
+import { recetaParaGuardar, type LineaRecetaForm } from '../../utils/receta';
 
 const fechaGuatemala = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'America/Guatemala', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -297,10 +298,7 @@ export const MenusEspecialesPage: React.FC = () => {
         nombre: platilloForm.nombre,
         descripcion: platilloForm.descripcion || undefined,
         precioVenta: Number(platilloForm.precioVenta),
-        receta: receta.map(({ ingredienteId, cantidadOz }) => ({
-          ingredienteId,
-          cantidadOz: Number(cantidadOz),
-        })),
+        receta: receta.map(recetaParaGuardar),
       });
       let errorFoto: string | null = null;
       if (fotoPlatillo) {

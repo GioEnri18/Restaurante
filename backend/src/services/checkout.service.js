@@ -34,6 +34,7 @@ const { BadRequestError, ConflictError, NotFoundError } = require('../shared/err
 const { AuditService } = require('../shared/services/audit.service');
 const { UnitConversionService } = require('../shared/services/unitConversion.service');
 const { calcularDesgloseIvaIncluido, round2, round4 } = require('../shared/utils/tax');
+const { cantidadRecetaOz } = require('../shared/utils/receta');
 const {
   resolverPrecioYNotasItem,
   validarCupoBebidasCombo,
@@ -264,7 +265,7 @@ class CheckoutService {
     const ingredientesBloqueadosMap = new Map();
     if (sortedIngredienteIds.length > 0) {
       const filasBloqueadas = await sequelize.query(
-        `SELECT id, nombre, stock_actual_oz, costo_promedio_oz
+        `SELECT id, nombre, stock_actual_oz, costo_promedio_oz, oz_por_unidad
          FROM ingredientes
          WHERE id IN (:ids) AND sucursal_id = :sucursalId AND activo = true
          ORDER BY id ASC
@@ -282,6 +283,7 @@ class CheckoutService {
           nombre: fila.nombre,
           stockActualOz: Number(fila.stock_actual_oz),
           costoPromedioOz: Number(fila.costo_promedio_oz),
+          ozPorUnidad: Number(fila.oz_por_unidad),
         });
       }
     }
@@ -319,7 +321,7 @@ class CheckoutService {
       const consumoReceta = [];
       for (const r of platillo.receta ?? []) {
         const ingBloqueado = ingredientesBloqueadosMap.get(r.ingredienteId);
-        const ozPorUnidad = Number(r.cantidadOz);
+        const ozPorUnidad = cantidadRecetaOz(r, ingBloqueado?.ozPorUnidad);
         if (!(ozPorUnidad > 0)) throw new BadRequestError('La receta contiene una cantidad inválida');
         const costoOz = ingBloqueado?.costoPromedioOz ?? 0;
         if (costoOz <= 0) costoPendiente = true;
@@ -332,7 +334,9 @@ class CheckoutService {
         const descontadoTotal = prev?.cantidadDescontadaOz ?? 0;
         const descontadoOz = requeridoOz;
         const pendienteOz = 0;
-        consumoReceta.push({ ingredienteId: r.ingredienteId, requeridoOz, descontadoOz, pendienteOz, costoOz });
+        consumoReceta.push({ ingredienteId: r.ingredienteId, requeridoOz, descontadoOz, pendienteOz, costoOz,
+          ...(r.cantidadUnidades ? { cantidadUnidades: r.cantidadUnidades * item.cantidad } : {}),
+        });
         consumoIngredientes.set(r.ingredienteId, {
           nombre: ingBloqueado?.nombre ?? String(r.ingredienteId),
           cantidadDescontadaOz: round4(descontadoTotal + descontadoOz),

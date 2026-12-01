@@ -135,13 +135,14 @@ function esPendienteDeLiquidar(pedido) {
 }
 
 const ESTADOS_TERMINALES_DOMICILIO = Object.freeze([ENTREGADO, CANCELADO, FALLIDO]);
+const TRACKING_TTL_HORAS = 3;
 
 /**
  * Calcula si el enlace público de seguimiento ya venció y su fecha límite:
  * - En estados terminales (ENTREGADO, CANCELADO, FALLIDO): vence `ttlHoras` después del cierre.
  * - En pedidos activos olvidados: vence a las `max(ttlHoras * 2, 48)` horas desde su creación.
  */
-function calcularVencimientoTracking(pedido, ahora = new Date(), ttlHoras = 24) {
+function calcularVencimientoTracking(pedido, ahora = new Date(), ttlHoras = TRACKING_TTL_HORAS) {
   const ahoraMs = ahora instanceof Date ? ahora.getTime() : new Date(ahora).getTime();
   const ttlMs = ttlHoras * 60 * 60 * 1000;
   const esTerminal = ESTADOS_TERMINALES_DOMICILIO.includes(pedido.estado);
@@ -152,7 +153,7 @@ function calcularVencimientoTracking(pedido, ahora = new Date(), ttlHoras = 24) 
     const cierreMs = new Date(fechaCierreRaw).getTime();
     const expiraMs = cierreMs + ttlMs;
     return {
-      vencido: ahoraMs > expiraMs,
+      vencido: ahoraMs >= expiraMs,
       expiraEn: new Date(expiraMs).toISOString(),
     };
   }
@@ -161,7 +162,7 @@ function calcularVencimientoTracking(pedido, ahora = new Date(), ttlHoras = 24) 
   const creadoMs = new Date(pedido.createdAt || ahora).getTime();
   const expiraMs = creadoMs + maxActivoMs;
   return {
-    vencido: ahoraMs > expiraMs,
+    vencido: ahoraMs >= expiraMs,
     expiraEn: null,
   };
 }
@@ -170,6 +171,7 @@ module.exports = {
   TRANSICIONES_PEDIDO_DOMICILIO,
   ESTADOS_ACTIVOS_DOMICILIO,
   ESTADOS_TERMINALES_DOMICILIO,
+  TRACKING_TTL_HORAS,
   MAPA_ESTADO_COMANDA,
   esTransicionValida,
   validarPermisoTransicion,

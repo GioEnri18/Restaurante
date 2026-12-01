@@ -84,19 +84,27 @@ const SeguimientoPedidoView: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [enlaceVencido, setEnlaceVencido] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
+  const [recibido, setRecibido] = useState(false);
+  const cerradoRef = useRef(false);
+  const estado = pedido?.estado;
+  const expiraEn = pedido?.trackingExpiraEn;
 
   const cargar = useCallback(
     async (silencioso = false) => {
       if (!silencioso) setLoading(true);
       try {
         const data = await publicPedidosService.consultarSeguimiento(token);
+        if (cerradoRef.current) return;
         setPedido(data);
         setError(null);
         setEnlaceVencido(false);
       } catch (err) {
+        if (cerradoRef.current) return;
         const msg = err instanceof Error ? err.message : 'No se pudo consultar el estado del pedido';
         setError(msg);
         if (/venci|no existe|inválido/i.test(msg)) {
+          cerradoRef.current = true;
           setEnlaceVencido(true);
           setPedido(null);
         }
@@ -114,14 +122,50 @@ const SeguimientoPedidoView: React.FC<{
   // Polling automático cada 10s mientras el pedido siga activo y la pestaña esté visible
   useEffect(() => {
     if (enlaceVencido) return;
-    if (pedido && ESTADOS_TERMINALES.includes(pedido.estado)) return;
+    if (estado && ESTADOS_TERMINALES.includes(estado)) return;
     const id = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void cargar(true);
       }
     }, 10000);
     return () => window.clearInterval(id);
-  }, [pedido, enlaceVencido, cargar]);
+  }, [estado, enlaceVencido, cargar]);
+
+  useEffect(() => {
+    if (!expiraEn || enlaceVencido) return;
+    const espera = Math.max(0, Date.parse(expiraEn) - Date.now());
+    const timer = window.setTimeout(() => {
+      cerradoRef.current = true;
+      setEnlaceVencido(true);
+      setPedido(null);
+      setError('Este enlace de seguimiento venció.');
+    }, espera);
+    return () => window.clearTimeout(timer);
+  }, [expiraEn, enlaceVencido]);
+
+  async function confirmarRecepcion() {
+    if (confirmando || estado !== 'ENTREGADO') return;
+    setConfirmando(true);
+    setError(null);
+    try {
+      await publicPedidosService.confirmarRecepcion(token);
+      cerradoRef.current = true;
+      setRecibido(true);
+      setEnlaceVencido(true);
+      setPedido(null);
+      setError(null);
+    } catch (err) {
+      const mensaje = err instanceof Error ? err.message : 'No se pudo confirmar la recepción.';
+      if (/venci|no existe/i.test(mensaje)) {
+        cerradoRef.current = true;
+        setEnlaceVencido(true);
+        setPedido(null);
+      }
+      setError(mensaje);
+    } finally {
+      setConfirmando(false);
+    }
+  }
 
   const copiarEnlace = async () => {
     try {
@@ -144,17 +188,18 @@ const SeguimientoPedidoView: React.FC<{
           <span className="text-xs font-extrabold uppercase tracking-wide text-slate-500">
             Seguimiento de tu orden
           </span>
-          <button
+          {!enlaceVencido && !(estado && ESTADOS_TERMINALES.includes(estado)) && <button
             type="button"
             onClick={() => void cargar(false)}
             className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-extrabold text-slate-700 hover:bg-slate-50"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
             Actualizar
-          </button>
+          </button>}
         </div>
 
         {error && <Alert type="error" message={error} />}
+        {recibido && <Alert type="success" message="Recepción confirmada. El enlace de seguimiento quedó cerrado." />}
 
         {loading && !pedido ? (
           <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center text-sm font-semibold text-slate-500 shadow-sm">
@@ -331,7 +376,7 @@ const SeguimientoPedidoView: React.FC<{
                   <p>
                     {pedido.trackingExpiraEn
                       ? `Este enlace vence el ${formatDateTime(pedido.trackingExpiraEn)}`
-                      : `Este enlace vence automáticamente ${pedido.trackingTtlHoras || 24} h después de finalizar tu orden`}
+                      : `Este enlace vence automáticamente ${pedido.trackingTtlHoras || 3} h después de finalizar tu orden`}
                   </p>
                 </div>
                 <button
@@ -343,6 +388,13 @@ const SeguimientoPedidoView: React.FC<{
                   {copiado ? 'Enlace copiado' : 'Copiar link de seguimiento'}
                 </button>
               </div>
+              {estado === 'ENTREGADO' && (
+                <button type="button" disabled={confirmando} onClick={() => void confirmarRecepcion()}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  {confirmando ? 'Confirmando…' : 'Confirmar recepción'}
+                </button>
+              )}
             </div>
           </div>
         ) : null}
@@ -365,7 +417,7 @@ export const PedirPublicoPage: React.FC = () => {
   if (token) {
     const inicial =
       (location.state as { pedido?: PedidoPublicoSeguimientoModel } | null)?.pedido ?? null;
-    return <SeguimientoPedidoView token={token} inicial={inicial} />;
+    return <SeguimientoPedidoView key={token} token={token} inicial={inicial} />;
   }
 
   return <MenuPublicoOrdenView codigoSucursal={codigoSucursal} onPedidoCreado={(p) => {

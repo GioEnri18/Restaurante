@@ -23,6 +23,7 @@ class InventarioService {
             stockMinimoOz,
             stockMinimoLb: UnitConversionService.ozToLb(stockMinimoOz),
             costoPromedioOz,
+            ozPorUnidad: ing.ozPorUnidad === null ? null : Number(ing.ozPorUnidad),
             costoPromedioLb: UnitConversionService.costPerOzToPricePerLb(costoPromedioOz),
             bajoStock: stockActualOz <= stockMinimoOz,
         };
@@ -304,7 +305,14 @@ class InventarioService {
             };
         });
     }
-    static async listarProveedores(sucursalId) {
+    static async listarProveedores(sucursalId, soloSelector = false) {
+        if (soloSelector) {
+            return Proveedor.findAll({
+                where: { sucursalId, activo: true },
+                attributes: ['id', 'nombre'],
+                order: [['nombre', 'ASC']],
+            });
+        }
         const [proveedores, ingCounts, compCounts] = await Promise.all([
             Proveedor.findAll({
                 where: { sucursalId, activo: true },
@@ -360,7 +368,7 @@ class InventarioService {
     }
     /**
      * REGLA DE NEGOCIO:
-     * Las compras se registran en LIBRAS (lb) con conversión automática centralizada a ONZAS (1 lb = 16 oz),
+     * Las compras se registran en libras u onzas y opcionalmente se cuentan las piezas del lote,
      * bloqueando ingredientes en orden ascendente (FOR UPDATE), recalculando costo promedio ponderado por onza
      * y registrando entradas en Kardex.
      */
@@ -375,7 +383,7 @@ class InventarioService {
             }
             const sortedIds = Array.from(new Set(input.items.map((i) => i.ingredienteId))).sort((a, b) => a - b);
             // Bloqueo pesimista ordenado por ID para evitar condiciones de carrera con ventas concurrentes
-            const bloqueados = await sequelize.query(`SELECT id, stock_actual_oz, costo_promedio_oz
+            const bloqueados = await sequelize.query(`SELECT id, stock_actual_oz, costo_promedio_oz, oz_por_unidad
          FROM ingredientes
          WHERE id IN (:ids) AND sucursal_id = :sucursalId AND activo = true
          ORDER BY id ASC
@@ -386,7 +394,7 @@ class InventarioService {
             });
             const estadoIngMap = new Map(bloqueados.map((b) => [
                 b.id,
-                { stockOz: Number(b.stock_actual_oz), costoOz: Number(b.costo_promedio_oz) },
+                { stockOz: Number(b.stock_actual_oz), costoOz: Number(b.costo_promedio_oz), ozPorUnidad: Number(b.oz_por_unidad) || null },
             ]));
             let totalCompra = 0;
             const detallesPreparados = [];
@@ -414,6 +422,7 @@ class InventarioService {
                     ingredienteId: item.ingredienteId,
                     cantidadLb: UnitConversionService.ozToLb(cantidadOz),
                     cantidadOz,
+                    cantidadUnidades: item.cantidadUnidades ?? null,
                     precioPorLb,
                     costoPorOz,
                     subtotal,
@@ -437,6 +446,18 @@ class InventarioService {
                 const stockAnteriorOz = estado.stockOz;
                 const costoAnteriorOz = estado.costoOz;
                 const stockNuevoOz = round4(stockAnteriorOz + det.cantidadOz);
+                if (estado.ozPorUnidad && !det.cantidadUnidades) {
+                    throw new BadRequestError('Indica cuántas piezas recibiste para el ingrediente que se controla por unidades');
+                }
+                if (det.cantidadUnidades) {
+                    const ozPorPiezaLote = det.cantidadOz / det.cantidadUnidades;
+                    if (ozPorPiezaLote < 0.0001) {
+                        throw new BadRequestError('Verifica que el peso y la cantidad de piezas del lote sean correctos');
+                    }
+                    estado.ozPorUnidad = estado.ozPorUnidad && stockAnteriorOz > 0
+                        ? stockNuevoOz / (stockAnteriorOz / estado.ozPorUnidad + det.cantidadUnidades)
+                        : ozPorPiezaLote;
+                }
                 UnitConversionService.validarSaldoOz(stockNuevoOz, true);
                 // Si el stock anterior era <= 0 (en negativo por ventas previas sin stock), no se ponderan
                 // unidades negativas: el costo promedio adopta directamente el costo de la compra nueva.
@@ -452,6 +473,7 @@ class InventarioService {
                 await Ingrediente.update({
                     stockActualOz: stockNuevoOz,
                     costoPromedioOz: nuevoCostoPromedioOz,
+                    ozPorUnidad: estado.ozPorUnidad,
                 }, { where: { id: det.ingredienteId }, transaction: tx });
                 await InventarioMovimiento.create({
                     sucursalId: user.sucursalId,
@@ -464,7 +486,7 @@ class InventarioService {
                     costoUnitarioOz: det.costoPorOz,
                     referenciaTipo: 'COMPRA',
                     referenciaId: compra.id,
-                    motivo: `Compra #${compra.id} (${det.cantidad} ${det.unidad} @ Q ${det.costoUnitario.toFixed(2)}/${det.unidad})`,
+                    motivo: `Compra #${compra.id} (${det.cantidad} ${det.unidad} @ Q ${det.costoUnitario.toFixed(2)}/${det.unidad})${det.cantidadUnidades ? ` · ${det.cantidadUnidades} piezas` : ''}`,
                 }, { transaction: tx });
             }
             await AuditService.registrarEvento({ user, clientMeta }, {
@@ -486,6 +508,7 @@ class InventarioService {
                         ingredienteId: d.ingredienteId,
                         cantidadLb: d.cantidadLb,
                         cantidadOz: d.cantidadOz,
+                        cantidadUnidades: d.cantidadUnidades,
                         precioPorLb: d.precioPorLb,
                         unidadOriginal: d.unidad,
                         cantidadOriginal: d.cantidad,
@@ -514,11 +537,17 @@ class InventarioService {
         };
         return transaction ? registrar(transaction) : withTransaction(registrar);
     }
-    static async listarCompras(sucursalId, rawPage, rawLimit) {
+    static async listarCompras(sucursalId, rawPage, rawLimit, usuarioDelDia) {
         const { page, limit, skip } = parsePagination(rawPage, rawLimit, 15);
         const { rows, count } = await Compra.findAndCountAll({
-            where: { sucursalId },
-            order: [['fechaCompra', 'DESC']],
+            where: {
+                sucursalId,
+                ...(usuarioDelDia ? {
+                    usuarioId: usuarioDelDia,
+                    fechaCompra: { [Op.between]: [startOfDayInTimezone(), endOfDayInTimezone()] },
+                } : {}),
+            },
+            order: [['fechaCompra', 'DESC'], ['id', 'DESC']],
             offset: skip,
             limit,
             distinct: true,

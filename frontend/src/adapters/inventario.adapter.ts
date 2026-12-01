@@ -22,6 +22,7 @@ interface RawIngredienteJson {
   stockMinimoOz?: number | string;
   stockMinimoLb?: number | string;
   costoPromedioOz?: number | string;
+  ozPorUnidad?: number | string | null;
   costoPromedioLb?: number | string;
   bajoStock?: boolean;
 }
@@ -59,6 +60,7 @@ interface RawCompraDetalleJson {
   ingrediente?: RawIngredienteRefJson | null;
   cantidadLb?: number | string;
   cantidadOz?: number | string;
+  cantidadUnidades?: number | null;
   precioPorLb?: number | string;
   costoPorOz?: number | string;
   subtotal?: number | string;
@@ -119,6 +121,7 @@ export const inventarioAdapter = {
       stockMinimoOz: Number(data.stockMinimoOz ?? 0),
       stockMinimoLb: Number(data.stockMinimoLb ?? 0),
       costoPromedioOz: Number(data.costoPromedioOz ?? 0),
+      ozPorUnidad: data.ozPorUnidad ? Number(data.ozPorUnidad) : null,
       costoPromedioLb: Number(data.costoPromedioLb ?? 0),
       bajoStock: Boolean(data.bajoStock),
     };
@@ -160,6 +163,7 @@ export const inventarioAdapter = {
           ingredienteNombre: String(ingrediente.nombre ?? ''),
           cantidadLb: Number(d.cantidadLb ?? 0),
           cantidadOz: Number(d.cantidadOz ?? 0),
+          cantidadUnidades: d.cantidadUnidades ?? null,
           precioPorLb: Number(d.precioPorLb ?? 0),
           costoPorOz: Number(d.costoPorOz ?? 0),
           subtotal: Number(d.subtotal ?? 0),

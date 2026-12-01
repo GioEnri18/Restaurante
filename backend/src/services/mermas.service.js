@@ -24,6 +24,7 @@ const { endOfDayInTimezone, startOfDayInTimezone, toDateTimeInZone, toIsoDateInT
 const { patronContiene } = require('../shared/utils/busqueda');
 const { buildPaginationMeta, parsePagination } = require('../shared/utils/pagination');
 const { round2, round4 } = require('../shared/utils/tax');
+const { cantidadRecetaOz } = require('../shared/utils/receta');
 
 const detalleMerma = [
     { model: Ingrediente, as: 'ingrediente', attributes: ['id', 'codigo', 'nombre'] },
@@ -243,7 +244,7 @@ class MermasService {
                 {
                     model: Platillo,
                     as: 'platillo',
-                    include: [{ model: RecetaIngrediente, as: 'receta' }],
+                    include: [{ model: RecetaIngrediente, as: 'receta', include: [{ model: Ingrediente, as: 'ingrediente', attributes: ['ozPorUnidad'] }] }],
                 },
             ],
             transaction: tx,
@@ -253,12 +254,25 @@ class MermasService {
         for (const det of detalles) {
             const cantidad = Number(det.cantidad);
             for (const rec of det.platillo?.receta ?? []) {
-                const oz = round4(Number(rec.cantidadOz) * cantidad);
+                const oz = round4(cantidadRecetaOz(rec, rec.ingrediente?.ozPorUnidad) * cantidad);
                 if (oz <= 0) continue;
                 requeridoPorIngrediente.set(
                     rec.ingredienteId,
                     round4((requeridoPorIngrediente.get(rec.ingredienteId) ?? 0) + oz),
                 );
+            }
+        }
+
+        if (pedido.ventaId) {
+            const consumos = await InventarioMovimiento.findAll({
+                where: { sucursalId: user.sucursalId, referenciaTipo: 'VENTA', referenciaId: pedido.ventaId, tipo: TipoMovimientoInventario.SALIDA_VENTA },
+                attributes: ['ingredienteId', 'cantidadOz'],
+                transaction: tx,
+            });
+            requeridoPorIngrediente.clear();
+            for (const consumo of consumos) {
+                const acumulado = requeridoPorIngrediente.get(consumo.ingredienteId) ?? 0;
+                requeridoPorIngrediente.set(consumo.ingredienteId, round4(acumulado - Number(consumo.cantidadOz)));
             }
         }
 

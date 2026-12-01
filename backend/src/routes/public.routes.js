@@ -128,5 +128,11 @@ router.get(
   validate(tokenParamsSchema, 'params'),
   PublicPedidosController.consultarSeguimiento,
 );
+router.post(
+  '/pedidos/:token/recibido',
+  seguimientoPublicoLimiter,
+  validate(tokenParamsSchema, 'params'),
+  PublicPedidosController.confirmarRecepcion,
+);
 
 module.exports = router;

@@ -44,6 +44,15 @@ class PublicPedidosController {
       next(error);
     }
   }
+
+  static async confirmarRecepcion(req, res, next) {
+    try {
+      await PublicPedidosService.confirmarRecepcion(req.params.token);
+      res.json({ ok: true, data: { recibido: true } });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = { PublicPedidosController };

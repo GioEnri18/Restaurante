@@ -27,6 +27,9 @@ const RING_INTERVAL_MS = 4_000;
 const SOUND_STORAGE_KEY = 'pos_gt_domicilios_bell_sound_v1';
 export const DOMICILIOS_UPDATED_EVENT = 'pos:domicilios-updated';
 
+type OrdenAlerta = Pick<PedidoDomicilioModel, 'id' | 'numeroPedido' | 'zonaNombre' | 'createdAt' | 'total'> &
+  Partial<Pick<PedidoDomicilioModel, 'tipoEntrega' | 'origen' | 'clienteNombre' | 'detalles'>>;
+
 function leerSonidoActivo(): boolean {
   if (typeof window === 'undefined' || !window.localStorage) return true;
   try {
@@ -43,9 +46,11 @@ function leerSonidoActivo(): boolean {
 export const DomiciliosBell: React.FC = () => {
   const navigate = useNavigate();
   const canVerDomicilios = useAuthStore((s) => s.can('domicilios:ver'));
-  const habilitado = env.ENABLE_DELIVERY && canVerDomicilios;
+  const esRepartidor = useAuthStore((s) => s.usuario?.rol.codigo === 'REPARTIDOR' && s.can('domicilios:ver_propios'));
+  const habilitado = env.ENABLE_DELIVERY && (canVerDomicilios || esRepartidor);
 
-  const [ordenesNuevas, setOrdenesNuevas] = useState<PedidoDomicilioModel[]>([]);
+  const [ordenesNuevas, setOrdenesNuevas] = useState<OrdenAlerta[]>([]);
+  const [cantidad, setCantidad] = useState(0);
   const [abierto, setAbierto] = useState(false);
   const [sonidoActivo, setSonidoActivo] = useState<boolean>(() => leerSonidoActivo());
 
@@ -57,9 +62,11 @@ export const DomiciliosBell: React.FC = () => {
     if (!habilitado) return;
     const onInteract = () => desbloquearAudioNotificaciones();
     window.addEventListener('pointerdown', onInteract, { once: true });
+    window.addEventListener('click', onInteract, { once: true });
     window.addEventListener('keydown', onInteract, { once: true });
     return () => {
       window.removeEventListener('pointerdown', onInteract);
+      window.removeEventListener('click', onInteract);
       window.removeEventListener('keydown', onInteract);
     };
   }, [habilitado]);
@@ -71,20 +78,22 @@ export const DomiciliosBell: React.FC = () => {
     abortRef.current = controller;
 
     try {
-      const res = await domiciliosService.listarPedidos(
-        { estado: 'NUEVO', limit: 20, page: 1 },
-        controller.signal,
-      );
+      const res = esRepartidor
+        ? await domiciliosService.listarDisponibles(1, controller.signal, 15)
+        : await domiciliosService.listarPedidos({ estado: 'NUEVO', limit: 20, page: 1 }, controller.signal);
       if (controller.signal.aborted) return;
       setOrdenesNuevas(res.items);
+      setCantidad(res.meta.total);
     } catch (err) {
       if (isAbortError(err)) return;
       // Fallo silencioso para no interrumpir la operación en caja/ventas
     }
-  }, [habilitado]);
+  }, [habilitado, esRepartidor]);
 
   useEffect(() => {
     if (!habilitado) return;
+    setOrdenesNuevas([]);
+    setCantidad(0);
     void consultarNuevas();
 
     // Se mantiene consultando incluso si el usuario está en otra vista o pestaña para que suene la campana
@@ -112,7 +121,7 @@ export const DomiciliosBell: React.FC = () => {
     };
   }, [habilitado, consultarNuevas]);
 
-  const tienePendientes = ordenesNuevas.length > 0;
+  const tienePendientes = cantidad > 0;
 
   // Timbre persistente cada 4 s mientras existan órdenes sin aceptar (estado NUEVO) y el sonido esté activo
   useEffect(() => {
@@ -149,8 +158,6 @@ export const DomiciliosBell: React.FC = () => {
 
   if (!habilitado) return null;
 
-  const cantidad = ordenesNuevas.length;
-
   const alternarSonido = () => {
     const next = !sonidoActivo;
     setSonidoActivo(next);
@@ -181,12 +188,12 @@ export const DomiciliosBell: React.FC = () => {
         aria-expanded={abierto}
         aria-haspopup="menu"
         aria-label={
-          cantidad > 0
+          esRepartidor ? `Pedidos disponibles para repartir (${cantidad})` : cantidad > 0
             ? `Órdenes nuevas a domicilio o para llevar (${cantidad})`
             : 'Órdenes a domicilio y para llevar (sin pendientes)'
         }
         title={
-          cantidad > 0
+          esRepartidor ? 'Pedidos listos para repartir' : cantidad > 0
             ? `${cantidad} orden(es) nueva(s) a domicilio / para llevar`
             : 'Órdenes a domicilio y para llevar'
         }
@@ -219,11 +226,11 @@ export const DomiciliosBell: React.FC = () => {
           <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3">
             <div>
               <p className="text-xs font-extrabold text-slate-900">
-                Órdenes nuevas (Domicilio y Para llevar)
+                {esRepartidor ? 'Pedidos listos para repartir' : 'Órdenes nuevas (Domicilio y Para llevar)'}
               </p>
               <p className="text-[11px] text-slate-500">
                 {cantidad > 0
-                  ? `${cantidad} pendiente(s) de confirmar en caja`
+                  ? `${cantidad} ${esRepartidor ? 'sin tomar' : 'pendiente(s) de confirmar en caja'}`
                   : 'Al día · esperando nuevos pedidos'}
               </p>
             </div>
@@ -268,7 +275,7 @@ export const DomiciliosBell: React.FC = () => {
           <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
             {ordenesNuevas.length === 0 ? (
               <div className="px-4 py-6 text-center text-xs text-slate-500">
-                No hay órdenes nuevas a domicilio ni para llevar en este momento.
+                {esRepartidor ? 'No hay pedidos listos sin tomar.' : 'No hay órdenes nuevas a domicilio ni para llevar en este momento.'}
               </div>
             ) : (
               ordenesNuevas.map((orden) => (
@@ -310,13 +317,12 @@ export const DomiciliosBell: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <p className="truncate text-xs font-semibold text-slate-700">
-                      {orden.clienteNombre}
-                      {orden.zonaNombre ? ` · ${orden.zonaNombre}` : ''}
-                    </p>
+                    {(orden.clienteNombre || orden.zonaNombre) && <p className="truncate text-xs font-semibold text-slate-700">
+                      {[orden.clienteNombre, orden.zonaNombre].filter(Boolean).join(' · ')}
+                    </p>}
                     <p className="flex items-center gap-1 text-[11px] text-slate-500">
                       <Clock className="h-3 w-3" aria-hidden="true" />
-                      {formatDateTime(orden.createdAt)} · {orden.detalles.length} ítem(s)
+                      {formatDateTime(orden.createdAt)}{orden.detalles && ` · ${orden.detalles.length} ítem(s)`}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
@@ -336,7 +342,7 @@ export const DomiciliosBell: React.FC = () => {
               onClick={irADomicilios}
               className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-brand-700 px-3 text-xs font-extrabold text-white transition hover:bg-brand-800"
             >
-              <span>Ver todas en Servicio a Domicilio</span>
+              <span>{esRepartidor ? 'Ver pedidos pendientes' : 'Ver todas en Servicio a Domicilio'}</span>
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>

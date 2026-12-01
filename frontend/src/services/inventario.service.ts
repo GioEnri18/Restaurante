@@ -42,7 +42,39 @@ export interface ResumenEnNegativo {
   totalDeficitLb: number;
 }
 
+export interface TotalesResumenIngrediente {
+  stockCierreOz: number | null;
+  comprasOz: number;
+  costoCompras: number;
+  consumoOz: number;
+  costoConsumo: number;
+  mermaOz: number;
+  costoMerma: number;
+  ajustesOz: number;
+  reintegrosOz: number;
+  costoReintegros: number;
+  ventasCantidad: number;
+  ventasVinculadas: number;
+  ingresoEstimado: number;
+  costoVendido: number;
+  ventasPendientes: number;
+  ventasSinEstimacion: number;
+  resultadoEstimado: number | null;
+}
+
+export interface ResumenIngrediente {
+  ingrediente: Pick<IngredienteModel, 'id' | 'codigo' | 'nombre' | 'stockActualOz' | 'costoPromedioOz'>;
+  totales: TotalesResumenIngrediente & { stockInicialOz: number | null };
+  dias: Array<TotalesResumenIngrediente & { fecha: string }>;
+}
+
 export const inventarioService = {
+  async resumenIngrediente(id: number, fechaDesde: string, fechaHasta: string, signal?: AbortSignal) {
+    const qs = buildQueryString({ fechaDesde, fechaHasta });
+    const res = await httpClient.get<ResumenIngrediente>(`/inventario/ingredientes/${id}/resumen${qs}`, { signal });
+    return res.data;
+  },
+
   async listarIngredientes(search?: string, signal?: AbortSignal): Promise<IngredienteModel[]> {
     const qs = buildQueryString({ search });
     const res = await httpClient.get<unknown[]>(`/inventario/ingredientes${qs}`, { signal });
@@ -159,7 +191,7 @@ export const inventarioService = {
     proveedorId: number;
     numeroDocumento?: string;
     observaciones?: string;
-    items: Array<{ ingredienteId: number; cantidad: number; unidad: UnidadMedida; precioUnitario: number }>;
+    items: Array<{ ingredienteId: number; cantidad: number; unidad: UnidadMedida; precioUnitario: number; cantidadUnidades?: number }>;
   }): Promise<CompraModel> {
     const res = await httpClient.post<unknown>('/inventario/compras', payload);
     return inventarioAdapter.fromCompraJson(res.data);

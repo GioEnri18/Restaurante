@@ -168,6 +168,32 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
     });
   });
 
+  it('timbra al repartidor por un pedido listo y se detiene cuando otro lo toma', async () => {
+    const { usuario } = useAuthStore.getState();
+    useAuthStore.setState({
+      usuario: usuario && {
+        ...usuario,
+        rol: { ...usuario.rol, codigo: 'REPARTIDOR', nombre: 'Repartidor' },
+        permisos: ['domicilios:ver_propios'],
+      },
+    });
+    const sonido = vi.spyOn(soundUtil, 'reproducirCampanaOrden').mockReturnValue(true);
+    const listarCaja = vi.spyOn(domiciliosService, 'listarPedidos');
+    vi.spyOn(domiciliosService, 'listarDisponibles')
+      .mockResolvedValueOnce({
+        items: [{ id: 3, numeroPedido: 'DOM-0003', zonaNombre: 'Zona 10', createdAt: '2026-11-29T18:00:00.000Z', total: 90, estado: 'LISTO' }],
+        meta: { page: 1, limit: 15, total: 1, totalPages: 1 },
+      })
+      .mockResolvedValue({ items: [], meta: { page: 1, limit: 15, total: 0, totalPages: 1 } });
+
+    render(<MemoryRouter><DomiciliosBell /></MemoryRouter>);
+    await screen.findByRole('button', { name: 'Pedidos disponibles para repartir (1)' });
+    expect(sonido).toHaveBeenCalledOnce();
+    expect(listarCaja).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
+    await screen.findByRole('button', { name: 'Pedidos disponibles para repartir (0)' });
+  });
+
   it('sigue sonando cada 4 segundos mientras hay pedidos sin aceptar y se detiene al aceptarlos', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

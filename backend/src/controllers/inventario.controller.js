@@ -1,7 +1,17 @@
 const { TipoMovimientoInventario } = require('../models');
 const { InventarioService } = require('../services/inventario.service');
+const { resumenIngrediente } = require('../services/inventario-resumen.service');
 const { MermasService } = require('../services/mermas.service');
 class InventarioController {
+    static async resumenIngrediente(req, res, next) {
+        try {
+            const data = await resumenIngrediente(req.user.sucursalId, Number(req.params.id), req.query);
+            res.json({ ok: true, data });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
     static async listarIngredientes(req, res, next) {
         try {
             const search = typeof req.query.search === 'string' ? req.query.search.trim() : undefined;
@@ -65,7 +75,8 @@ class InventarioController {
     }
     static async listarProveedores(req, res, next) {
         try {
-            const data = await InventarioService.listarProveedores(req.user.sucursalId);
+            const soloSelector = req.user.rolCodigo === 'CAJERO' || !req.user.permisos.includes('inventario:ver');
+            const data = await InventarioService.listarProveedores(req.user.sucursalId, soloSelector);
             res.status(200).json({ ok: true, data });
         }
         catch (error) {
@@ -93,7 +104,10 @@ class InventarioController {
     }
     static async listarCompras(req, res, next) {
         try {
-            const { items, meta } = await InventarioService.listarCompras(req.user.sucursalId, req.query.page, req.query.limit);
+            const consultaCompleta = req.user.rolCodigo !== 'CAJERO' && req.user.permisos.includes('inventario:ver');
+            const { items, meta } = await InventarioService.listarCompras(
+                req.user.sucursalId, req.query.page, req.query.limit, consultaCompleta ? undefined : req.user.id,
+            );
             res.status(200).json({ ok: true, data: items, meta });
         }
         catch (error) {

@@ -64,6 +64,7 @@ interface RawCategoriaJson {
 
 /** Ingrediente de la receta de un platillo en JSON. */
 interface RawRecetaItemJson {
+  cantidadUnidades?: number | null;
   ingredienteId?: number | string;
   ingredienteNombre?: string;
   cantidadOz?: number | string;
@@ -360,6 +361,7 @@ export const ventasAdapter = {
               ingredienteId: Number(r.ingredienteId),
               ingredienteNombre: String(r.ingredienteNombre ?? ''),
               cantidadOz: Number(r.cantidadOz ?? 0),
+              cantidadUnidades: r.cantidadUnidades ?? null,
               stockActualOz: Number(r.stockActualOz ?? 0),
             };
           }),

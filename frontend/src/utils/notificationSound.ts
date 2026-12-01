@@ -1,7 +1,6 @@
 /**
  * Sintetizador de campana amigable de servicio (timbre armónico cálido tipo mostrador/restaurante)
- * usando Web Audio API. No requiere archivos externos y suena incluso en segundo plano tras
- * desbloquear el audio con la primera interacción del usuario.
+ * usando Web Audio API. El navegador puede pausar el audio si suspende el POS.
  */
 
 let sharedAudioCtx: AudioContext | null = null;
@@ -25,7 +24,7 @@ export function desbloquearAudioNotificaciones(): void {
   try {
     const ctx = obtenerAudioContext();
     if (ctx && ctx.state === 'suspended') {
-      void ctx.resume();
+      void ctx.resume().catch(() => {});
     }
   } catch {
     // Ignorar en entornos sin soporte de Web Audio
@@ -40,7 +39,7 @@ export function reproducirCampanaOrden(): boolean {
     const ctx = obtenerAudioContext();
     if (!ctx) return false;
     if (ctx.state === 'suspended') {
-      void ctx.resume();
+      void ctx.resume().catch(() => {});
     }
 
     const ahora = ctx.currentTime;

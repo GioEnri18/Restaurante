@@ -80,6 +80,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: 'Cocina e Inventario',
     items: [
       { to: '/inventario', label: 'Inventario', hint: 'Compras, existencias y recetas', permiso: 'inventario:ver', Icon: Package },
+      { to: '/inventario/ingresar', label: 'Ingresar inventario', hint: 'Registrar y ver tus entradas de hoy', permiso: 'inventario:comprar', rolesPermitidos: ['CAJERO'], Icon: Package },
       { to: '/mermas', label: 'Mermas y pérdidas', hint: 'Registrar desperdicios', permiso: 'mermas:ver', Icon: Trash2 },
     ],
   },

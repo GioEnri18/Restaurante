@@ -7,9 +7,21 @@ import { EmptyState } from '../common/EmptyState';
 import { Field } from '../common/Field';
 import { Pagination } from '../common/Pagination';
 
+export interface EntradaCompraForm {
+  proveedorId: number;
+  numeroDocumento?: string;
+  observaciones?: string;
+  ingredienteId: number;
+  cantidad: number;
+  unidad: UnidadMedida;
+  precioUnitario: number;
+  cantidadUnidades?: number;
+}
+
 interface ComprasPanelProps {
   cargando?: boolean;
   canBuy: boolean;
+  soloCaja?: boolean;
   proveedores: ProveedorModel[];
   ingredientes: IngredienteModel[];
   compras: CompraModel[];
@@ -18,15 +30,7 @@ interface ComprasPanelProps {
   ingredienteInicial: IngredienteModel | null;
   proveedorCompraNuevo: number | null;
   onNuevoProveedor?: () => void;
-  onRegistrarCompra: (payload: {
-    proveedorId: number;
-    numeroDocumento?: string;
-    observaciones?: string;
-    ingredienteId: number;
-    cantidad: number;
-    unidad: UnidadMedida;
-    precioUnitario: number;
-  }) => Promise<boolean>;
+  onRegistrarCompra: (payload: EntradaCompraForm) => Promise<boolean>;
 }
 
 const INITIAL_COMPRA_FORM = {
@@ -37,11 +41,14 @@ const INITIAL_COMPRA_FORM = {
   cantidad: '',
   unidad: 'lb' as UnidadMedida,
   precioUnitario: '',
+  contarPiezas: false,
+  cantidadUnidades: '',
 };
 
 export const ComprasPanel: React.FC<ComprasPanelProps> = ({
   cargando = false,
   canBuy,
+  soloCaja = false,
   proveedores,
   ingredientes,
   compras,
@@ -70,6 +77,8 @@ export const ComprasPanel: React.FC<ComprasPanelProps> = ({
   const cantidad = Number(compraForm.cantidad || 0);
   const precio = Number(compraForm.precioUnitario || 0);
   const enLibras = compraForm.unidad === 'lb';
+  const cuentaPiezas = Boolean(ingredienteActual?.ozPorUnidad) || compraForm.contarPiezas;
+  const piezas = Number(compraForm.cantidadUnidades);
   const previewOz = enLibras ? lbToOzPreview(cantidad) : cantidad;
   const previewSubtotal = cantidad * precio;
 
@@ -86,8 +95,9 @@ export const ComprasPanel: React.FC<ComprasPanelProps> = ({
         cantidad,
         unidad: compraForm.unidad,
         precioUnitario: precio,
+        ...(cuentaPiezas ? { cantidadUnidades: piezas } : {}),
       });
-      if (ok) setCompraForm((actual) => ({ ...actual, numeroDocumento: '', cantidad: '', precioUnitario: '' }));
+      if (ok) setCompraForm((actual) => ({ ...actual, numeroDocumento: '', cantidad: '', precioUnitario: '', cantidadUnidades: '' }));
     } finally {
       setGuardando(false);
     }
@@ -142,13 +152,13 @@ export const ComprasPanel: React.FC<ComprasPanelProps> = ({
           >
             <select
               value={compraForm.ingredienteId}
-              onChange={(e) => setCompraForm({ ...compraForm, ingredienteId: e.target.value })}
+              onChange={(e) => setCompraForm({ ...compraForm, ingredienteId: e.target.value, contarPiezas: false, cantidadUnidades: '' })}
               className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 text-sm"
             >
               <option value="">-- Seleccionar ingrediente --</option>
               {ingredientes.map((i) => (
                 <option key={i.id} value={i.id}>
-                  {i.nombre} (actual: {i.stockActualLb.toFixed(2)} lb)
+                  {i.nombre}{!soloCaja && ` (actual: ${i.stockActualLb.toFixed(2)} lb)`}
                 </option>
               ))}
             </select>
@@ -165,6 +175,16 @@ export const ComprasPanel: React.FC<ComprasPanelProps> = ({
               ))}
             </div>
           </fieldset>
+          <label className="flex min-h-11 items-center gap-2 rounded-xl border border-teal-200 px-3 text-sm font-semibold text-teal-950">
+            <input type="checkbox" checked={cuentaPiezas} disabled={Boolean(ingredienteActual?.ozPorUnidad)}
+              onChange={(e) => setCompraForm({ ...compraForm, contarPiezas: e.target.checked, cantidadUnidades: '' })} />
+            Registrar unidades (piezas)
+          </label>
+          {cuentaPiezas && <Field label="Piezas que trae todo el lote" required>
+            <input type="number" min={1} max={1000000} step={1} value={compraForm.cantidadUnidades}
+              onChange={(e) => setCompraForm({ ...compraForm, cantidadUnidades: e.target.value })}
+              className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm" />
+          </Field>}
           <div className="grid grid-cols-2 gap-3">
             <Field
               label={`Cantidad recibida (${compraForm.unidad})`}
@@ -199,7 +219,7 @@ export const ComprasPanel: React.FC<ComprasPanelProps> = ({
           </div>
 
           <div className="rounded-xl border border-teal-200 bg-teal-50 p-3.5 text-sm text-teal-950" aria-live="polite">
-            {ingredienteActual && (
+            {ingredienteActual && !soloCaja && (
               <p className="mb-1">
                 Existencias actuales <strong>{ingredienteActual.stockActualLb.toFixed(2)} lb</strong>
                 {' · '}Costo promedio actual <strong>{formatCurrency(ingredienteActual.costoPromedioLb)}/lb</strong>
@@ -207,6 +227,7 @@ export const ComprasPanel: React.FC<ComprasPanelProps> = ({
             )}
             <p>
               Se sumarán <strong>{previewOz.toLocaleString(env.LOCALE, { maximumFractionDigits: 4 })} oz</strong>
+              {cuentaPiezas && piezas > 0 && ` · ${piezas} piezas recibidas`}
             </p>
             <p className="mt-1">
               Total de compra <strong>{formatCurrency(previewSubtotal)}</strong>
@@ -234,7 +255,7 @@ export const ComprasPanel: React.FC<ComprasPanelProps> = ({
       )}
 
       <div className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${canBuy ? 'lg:col-span-12 2xl:col-span-6' : 'lg:col-span-12'}`}>
-        <h2 className="mb-4 text-lg font-bold text-slate-900">Compras recientes</h2>
+        <h2 className="mb-4 text-lg font-bold text-slate-900">{soloCaja ? 'Mis entradas de hoy' : 'Compras recientes'}</h2>
         <div className="space-y-3" aria-busy={cargando}>
           {cargando ? (
             <>
@@ -285,7 +306,8 @@ export const ComprasPanel: React.FC<ComprasPanelProps> = ({
                 <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-xs text-slate-600">
                   {c.detalles.map((d, idx) => (
                     <p key={idx}>
-                      <strong>{d.ingredienteNombre}</strong> · {d.cantidadOz} oz · {formatCurrency(d.subtotal)}
+                      <strong>{d.ingredienteNombre}</strong> · {d.cantidadOz} oz
+                      {d.cantidadUnidades && ` · ${d.cantidadUnidades} piezas`} · {formatCurrency(d.subtotal)}
                     </p>
                   ))}
                 </div>

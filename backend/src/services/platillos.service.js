@@ -5,6 +5,7 @@ const { Categoria, Ingrediente, Platillo, RecetaIngrediente } = require('../mode
 const { BadRequestError, ConflictError, NotFoundError } = require('../shared/errors/AppError');
 const { AuditService } = require('../shared/services/audit.service');
 const { round2, round4 } = require('../shared/utils/tax');
+const { cantidadRecetaOz } = require('../shared/utils/receta');
 
 /**
  * Aislamiento por sucursal: la categoría debe ser de la sucursal del usuario (o global)
@@ -33,26 +34,33 @@ async function validarReferenciasSucursal(sucursalId, { categoriaId, receta }, t
     }
     const ingredientes = await Ingrediente.findAll({
       where: { id: { [Op.in]: Array.from(unicos) }, sucursalId, activo: true },
-      attributes: ['id', 'costoPromedioOz'],
+      attributes: ['id', 'costoPromedioOz', 'ozPorUnidad'],
       transaction: tx,
     });
     if (ingredientes.length !== unicos.size) {
       throw new NotFoundError('Uno o más ingredientes de la receta no existen en esta sucursal');
     }
-    const costos = new Map(ingredientes.map((i) => [i.id, Number(i.costoPromedioOz)]));
+    const porId = new Map(ingredientes.map((i) => [i.id, i]));
     let costoReceta = 0;
-    for (const item of receta) {
-      const cantidad = round4(item.cantidadOz);
-      const costo = costos.get(item.ingredienteId);
-      if (!(cantidad > 0) || !(costo > 0)) {
+    const normalizada = receta.map((item) => {
+      const ingrediente = porId.get(item.ingredienteId);
+      if (item.cantidadUnidades && !ingrediente.ozPorUnidad) {
+        throw new BadRequestError('Registra primero una compra con peso y conteo de piezas para ese ingrediente');
+      }
+      const cantidad = round4(cantidadRecetaOz(item, ingrediente.ozPorUnidad));
+      const costo = Number(ingrediente.costoPromedioOz);
+      if (!(cantidad > 0 && cantidad <= 999999.9999) || !(costo > 0)) {
         throw new BadRequestError('Cada ingrediente de la receta debe tener cantidad y costo positivos');
       }
       costoReceta = round4(costoReceta + cantidad * costo);
-    }
+      return { ingredienteId: item.ingredienteId, cantidadOz: cantidad, cantidadUnidades: item.cantidadUnidades ?? null };
+    });
     if (round2(costoReceta) < 0.01) {
       throw new BadRequestError('El costo de la receta debe ser de al menos Q0.01 por porción');
     }
+    return normalizada;
   }
+  return receta;
 }
 
 /**
@@ -118,7 +126,7 @@ class PlatillosService {
 
   static async crearPlatillo(user, input, clientMeta) {
     return withTransaction(async (tx) => {
-      await validarReferenciasSucursal(user.sucursalId, input, tx);
+      const receta = await validarReferenciasSucursal(user.sucursalId, input, tx);
       const precioVenta = round2(input.precioVenta);
       if (!(precioVenta >= 0.01)) throw new BadRequestError('El precio debe ser de al menos Q0.01');
       const platillo = await Platillo.create(
@@ -134,12 +142,11 @@ class PlatillosService {
         { transaction: tx },
       );
 
-      if (input.receta?.length) {
+      if (receta?.length) {
         await RecetaIngrediente.bulkCreate(
-          input.receta.map((r) => ({
+          receta.map((r) => ({
             platilloId: platillo.id,
-            ingredienteId: r.ingredienteId,
-            cantidadOz: round4(r.cantidadOz),
+            ...r,
           })),
           { transaction: tx },
         );
@@ -195,7 +202,7 @@ class PlatillosService {
         throw new NotFoundError('Platillo no encontrado');
       }
 
-      await validarReferenciasSucursal(user.sucursalId, input, tx);
+      const receta = await validarReferenciasSucursal(user.sucursalId, input, tx);
 
       const prevNombre = actual.nombre;
       const prevDisponible = Boolean(actual.disponible);
@@ -223,14 +230,13 @@ class PlatillosService {
         { transaction: tx },
       );
 
-      if (input.receta) {
+      if (receta) {
         await RecetaIngrediente.destroy({ where: { platilloId }, transaction: tx });
-        if (input.receta.length > 0) {
+        if (receta.length > 0) {
           await RecetaIngrediente.bulkCreate(
-            input.receta.map((r) => ({
+            receta.map((r) => ({
               platilloId,
-              ingredienteId: r.ingredienteId,
-              cantidadOz: round4(r.cantidadOz),
+              ...r,
             })),
             { transaction: tx },
           );
@@ -240,11 +246,9 @@ class PlatillosService {
           entidad: 'Platillo',
           entidadId: platilloId,
           valorAnterior: (actual.receta ?? []).map((r) => ({
-            ingredienteId: r.ingredienteId, cantidadOz: Number(r.cantidadOz),
+            ingredienteId: r.ingredienteId, cantidadOz: Number(r.cantidadOz), cantidadUnidades: r.cantidadUnidades,
           })),
-          valorNuevo: input.receta.map((r) => ({
-            ingredienteId: r.ingredienteId, cantidadOz: round4(r.cantidadOz),
-          })),
+          valorNuevo: receta,
           codigoMotivo: CODIGOS_MOTIVO_AUDITORIA.GESTION_CATALOGO,
           motivo: input.motivo || 'Actualización de receta en menú',
         }, tx);
