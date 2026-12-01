@@ -19,6 +19,7 @@ import { Field } from '../common/Field';
 import { FotoPlatillo } from '../common/FotoPlatillo';
 import { Pagination, usePaginacionLocal } from '../common/Pagination';
 import { formatCurrency } from '../../../utils/formatters';
+import { obtenerPrecioCatalogoMostrar } from '../../../utils/personalizacionPlatillo';
 
 function getCategoriaVisual(nombre: string) {
   const lower = nombre.toLowerCase();
@@ -68,6 +69,7 @@ interface CatalogoPlatillosProps {
   platillosFiltrados: PlatilloModel[];
   qtyByPlatillo: Map<number, number>;
   canCreatePlatillo?: boolean;
+  usarPrecioDomicilio?: boolean;
   onSearchChange: (value: string) => void;
   onSelectCat: (cat: number | 'ESPECIAL' | null) => void;
   onToggleOnlyAvailable: () => void;
@@ -90,6 +92,7 @@ export const CatalogoPlatillos: React.FC<CatalogoPlatillosProps> = ({
   platillosFiltrados,
   qtyByPlatillo,
   canCreatePlatillo = false,
+  usarPrecioDomicilio = false,
   onSearchChange,
   onSelectCat,
   onToggleOnlyAvailable,
@@ -333,12 +336,23 @@ export const CatalogoPlatillos: React.FC<CatalogoPlatillosProps> = ({
                     <div>
                       <div className="flex items-baseline gap-1.5">
                         <p className="text-lg font-black text-slate-900">
-                          {p.precioVenta > 0 ? formatCurrency(p.precioVenta) : 'Precio pendiente'}
+                          {p.precioVenta > 0
+                            ? formatCurrency(obtenerPrecioCatalogoMostrar(p, usarPrecioDomicilio))
+                            : 'Precio pendiente'}
                         </p>
-                        {p.esEspecialHoy && p.precioVenta !== p.precioRegular && (
-                          <span className="text-xs text-slate-600 line-through">
-                            {formatCurrency(p.precioRegular)}
+                        {usarPrecioDomicilio &&
+                        typeof p.precioDomicilio === 'number' &&
+                        p.precioDomicilio > p.precioVenta ? (
+                          <span className="rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-bold text-brand-800">
+                            Domicilio
                           </span>
+                        ) : (
+                          p.esEspecialHoy &&
+                          p.precioVenta !== p.precioRegular && (
+                            <span className="text-xs text-slate-600 line-through">
+                              {formatCurrency(p.precioRegular)}
+                            </span>
+                          )
                         )}
                       </div>
                       <button

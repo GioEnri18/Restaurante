@@ -9,6 +9,7 @@ const {
   MenuEspecialPlatillo,
   Mesa,
   Platillo,
+  RecargoDomicilio,
   RecetaIngrediente,
   Usuario,
 } = require('../models');
@@ -19,6 +20,10 @@ const {
   startOfDayInTimezone,
 } = require('../shared/utils/dates');
 const { patronContiene } = require('../shared/utils/busqueda');
+const {
+  calcularPreciosDomicilioPlatillo,
+  normalizarConfigRecargo,
+} = require('../shared/utils/recargoDomicilio');
 const { round2 } = require('../shared/utils/tax');
 
 const PERMISOS_VER_COSTOS = ['inventario:ver', 'ventas:gestionar_menu', 'reportes:ver'];
@@ -98,7 +103,7 @@ class MenuService {
         : {}),
     };
 
-    const [categorias, platillos, mesas, cajaAbierta, menusEspeciales] = await Promise.all([
+    const [categorias, platillos, mesas, cajaAbierta, menusEspeciales, recargoRow] = await Promise.all([
       Categoria.findAll({
         where: {
           activa: true,
@@ -160,7 +165,11 @@ class MenuService {
           },
         ],
       }),
+      env.ENABLE_DELIVERY
+        ? RecargoDomicilio.findOne({ where: { sucursalId } })
+        : Promise.resolve(null),
     ]);
+    const configRecargo = normalizarConfigRecargo(recargoRow);
 
     const menusEvaluados = menusEspeciales.map((m) => ({
       menu: m,
@@ -212,6 +221,10 @@ class MenuService {
       const especial = mapaEspecialHoy.get(p.id);
       const precioBase = Number(p.precioVenta);
       const precioVigente = precioBase >= 0.01 ? (especial?.precioEspecial ?? precioBase) : 0;
+      const preciosDomicilio =
+        env.ENABLE_DELIVERY && precioVigente >= 0.01
+          ? calcularPreciosDomicilioPlatillo(p, precioVigente, configRecargo, Boolean(especial))
+          : {};
 
       return {
         id: p.id,
@@ -223,6 +236,7 @@ class MenuService {
         imagenUrl: p.imagenUrl,
         precioVenta: precioVigente,
         precioRegular: precioBase,
+        ...preciosDomicilio,
         esEspecialHoy: Boolean(especial),
         costoReceta: puedeVerCostos ? costoReceta : null,
         disponible: p.disponible && precioVigente >= 0.01,
@@ -241,6 +255,15 @@ class MenuService {
       cajaSesionId: cajaAbierta?.id ?? null,
       habilitarMesas: env.ENABLE_TABLE_SERVICE,
       habilitarDelivery: env.ENABLE_DELIVERY,
+      recargoDomicilio: env.ENABLE_DELIVERY
+        ? {
+            activo: Boolean(configRecargo.activo && configRecargo.valor > 0),
+            tipo: configRecargo.tipo,
+            valor: configRecargo.valor,
+            redondeoA: configRecargo.redondeoA,
+            aplicaAMenusEspeciales: configRecargo.aplicaAMenusEspeciales,
+          }
+        : null,
       tipoServicioDefault: env.DEFAULT_SERVICE_TYPE,
       categorias: categorias.map((c) => c.get({ plain: true })),
       platillos: platillosFormateados,

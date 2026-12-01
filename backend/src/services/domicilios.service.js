@@ -32,11 +32,14 @@ const {
   ZonaEntrega,
 } = require('../models');
 const {
+  AppError,
   BadRequestError,
   ConflictError,
   ForbiddenError,
   NotFoundError,
 } = require('../shared/errors/AppError');
+const { calcularPrecioDomicilio } = require('../shared/utils/recargoDomicilio');
+const { RecargoDomicilioService } = require('./recargo-domicilio.service');
 const { AuditService } = require('../shared/services/audit.service');
 const { normalizarCodigoMotivo } = require('../shared/utils/auditoriaSeveridad');
 const { endOfDayInTimezone, nowInTimezone, startOfDayInTimezone } = require('../shared/utils/dates');
@@ -80,7 +83,7 @@ const INCLUDE_PEDIDO_LISTA = [
   {
     model: Venta,
     as: 'venta',
-    attributes: ['id', 'metodoPago', 'estado', 'total', 'costoEnvio', 'referenciaPago', 'createdAt'],
+    attributes: ['id', 'metodoPago', 'estado', 'total', 'costoEnvio', 'referenciaPago', 'cobradoEn', 'cobradoPorId', 'createdAt'],
     include: [
       {
         model: Factura,
@@ -141,8 +144,8 @@ async function facturarPedido(tx, user, pedido, comandaExistente, pago, clientMe
   });
 }
 
-async function cobrarFacturaPendiente(tx, user, pedido, metodoPago, montoRecibido, referenciaPago) {
-  const cajaAbierta = await CajaSesion.findOne({
+async function cobrarFacturaPendiente(tx, user, pedido, metodoPago, montoRecibido, referenciaPago, cajaAbiertaBloqueada = null) {
+  const cajaAbierta = cajaAbiertaBloqueada ?? await CajaSesion.findOne({
     where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
     lock: tx.LOCK.UPDATE,
     transaction: tx,
@@ -150,6 +153,7 @@ async function cobrarFacturaPendiente(tx, user, pedido, metodoPago, montoRecibid
   if (!cajaAbierta) throw new BadRequestError('Abre una sesión de caja antes de liquidar el pedido.');
   const venta = await Venta.findOne({
     where: { id: pedido.ventaId, sucursalId: user.sucursalId, estado: EstadoVenta.PENDIENTE_COBRO },
+    lock: tx.LOCK.UPDATE,
     transaction: tx,
   });
   if (!venta) throw new ConflictError('La factura del pedido ya no está pendiente de cobro');
@@ -158,9 +162,15 @@ async function cobrarFacturaPendiente(tx, user, pedido, metodoPago, montoRecibid
     transaction: tx,
   });
   if (!factura) throw new ConflictError('El pedido no tiene una factura vigente para cobrar');
+  // Conserva usuarioId original (quien creó/facturó la venta) y registra cobradoPorId + cobradoEn
   await venta.update({
-    cajaSesionId: cajaAbierta.id, usuarioId: user.id, estado: EstadoVenta.COMPLETADA, metodoPago,
-    montoRecibido, referenciaPago,
+    cajaSesionId: cajaAbierta.id,
+    cobradoPorId: user.id,
+    cobradoEn: new Date(),
+    estado: EstadoVenta.COMPLETADA,
+    metodoPago,
+    montoRecibido,
+    referenciaPago,
   }, { transaction: tx });
   const total = round2(Number(venta.total));
   if (total > 0) {
@@ -251,6 +261,8 @@ function formatearPedido(pedido, user, incluirHistorial = false) {
           total: round2(Number(plain.venta.total)),
           costoEnvio: round2(Number(plain.venta.costoEnvio ?? 0)),
           referenciaPago: plain.venta.referenciaPago ?? null,
+          cobradoEn: plain.venta.cobradoEn ?? null,
+          cobradoPorId: plain.venta.cobradoPorId ?? null,
           createdAt: plain.venta.createdAt,
           factura: plain.venta.factura
             ? {
@@ -270,6 +282,14 @@ function formatearPedido(pedido, user, incluirHistorial = false) {
       nombrePlatillo: d.nombrePlatillo,
       cantidad: Number(d.cantidad),
       cantidadCortesia: Number(d.cantidadCortesia ?? 0),
+      precioBaseUnitario:
+        d.precioBaseUnitario !== null && d.precioBaseUnitario !== undefined
+          ? round2(Number(d.precioBaseUnitario))
+          : round2(Number(d.precioUnitario)),
+      recargoUnitario:
+        d.recargoUnitario !== null && d.recargoUnitario !== undefined
+          ? round2(Number(d.recargoUnitario))
+          : 0,
       precioUnitario: round2(Number(d.precioUnitario)),
       subtotal: round2(Number(d.subtotal)),
       notas: d.notas ?? null,
@@ -320,15 +340,35 @@ function calcularHuellaCreacion(userId, input) {
     .digest('hex');
 }
 
+function calcularHuellaLiquidacion(pedidoId, input) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        pedidoId,
+        metodoPago: input.metodoPago,
+        montoRecibidoRepartidor:
+          input.metodoPago === MetodoPago.EFECTIVO && input.montoRecibidoRepartidor !== undefined
+            ? round2(Number(input.montoRecibidoRepartidor))
+            : null,
+        referenciaPago: input.referenciaPago?.trim() || null,
+      }),
+    )
+    .digest('hex');
+}
+
 /**
- * Carga platillos, recetas y menú especial vigente hoy en America/Guatemala para cotizar el pedido
- * y evaluar faltantes de inventario en modo solo lectura (sin descontar).
+ * Carga platillos, recetas, menú especial vigente hoy en America/Guatemala y configuración de
+ * recargo a domicilio para cotizar el pedido y evaluar faltantes de inventario en solo lectura.
+ *
+ * El recargo a domicilio se aplica ÚNICAMENTE aquí (nunca en CheckoutService) y SOLO cuando
+ * `opciones.tipoEntrega === 'DELIVERY'`.
  */
-async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items) {
+async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items, opciones = {}) {
+  const tipoEntrega = opciones.tipoEntrega ?? 'DELIVERY';
   const platilloIds = Array.from(new Set(items.map((i) => i.platilloId)));
   const hoyGt = nowInTimezone().toJSDate();
 
-  const [platillos, menusActivos] = await Promise.all([
+  const [platillos, menusActivos, configRecargo] = await Promise.all([
     Platillo.findAll({
       where: { id: { [Op.in]: platilloIds }, sucursalId, activo: true },
       include: [
@@ -358,6 +398,7 @@ async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items) {
       include: [{ model: MenuEspecialPlatillo, as: 'platillos' }],
       transaction: tx,
     }),
+    tipoEntrega === 'DELIVERY' ? RecargoDomicilioService.obtener(sucursalId, tx) : Promise.resolve(null),
   ]);
 
   const platillosMap = new Map(platillos.map((p) => [p.id, p]));
@@ -384,17 +425,27 @@ async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items) {
     if (!platillo.disponible) {
       throw new BadRequestError(`El platillo "${platillo.nombre}" no está disponible actualmente`);
     }
-    const precioBase = preciosEspeciales.has(platillo.id)
+    const esMenuEspecial = preciosEspeciales.has(platillo.id);
+    const precioBaseCatalogo = esMenuEspecial
       ? preciosEspeciales.get(platillo.id)
       : round2(Number(platillo.precioVenta));
-    if (precioBase <= 0) {
+    if (precioBaseCatalogo <= 0) {
       throw new BadRequestError(`El platillo "${platillo.nombre}" no tiene precio configurado`);
     }
-    const { precioUnitario, notas: notasResueltas } = resolverPrecioYNotasItem({
+    const { precioUnitario: precioAntesRecargo, notas: notasResueltas } = resolverPrecioYNotasItem({
       item,
       platillo,
-      precioBase,
+      precioBase: precioBaseCatalogo,
     });
+
+    const calculoDomicilio =
+      tipoEntrega === 'DELIVERY'
+        ? calcularPrecioDomicilio(precioAntesRecargo, configRecargo, { esMenuEspecial })
+        : { precioBase: precioAntesRecargo, precioFinal: precioAntesRecargo, recargoUnitario: 0 };
+
+    const precioUnitario = calculoDomicilio.precioFinal;
+    const precioBaseUnitario = calculoDomicilio.precioBase;
+    const recargoUnitario = calculoDomicilio.recargoUnitario;
 
     const cantidad = Number(item.cantidad);
     const cantidadCortesia = Number(item.cantidadCortesia ?? 0);
@@ -413,6 +464,8 @@ async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items) {
       nombrePlatillo: platillo.nombre,
       cantidad,
       cantidadCortesia,
+      precioBaseUnitario,
+      recargoUnitario,
       precioUnitario,
       subtotal,
       notas: notasResueltas,
@@ -677,9 +730,11 @@ class DomiciliosService {
           throw new BadRequestError('La zona de entrega seleccionada no existe o está inactiva');
         }
 
-        // 2. Cotizar platillos (con menú especial activo) y validar stock solo lectura
+        // 2. Cotizar platillos (con menú especial activo + recargo a domicilio si aplica) y validar stock solo lectura
         const { detallesPreparados, subtotalPlatillos, advertenciasStock } =
-          await cotizarPlatillosYValidarStockLectura(tx, user.sucursalId, input.items);
+          await cotizarPlatillosYValidarStockLectura(tx, user.sucursalId, input.items, {
+            tipoEntrega: 'DELIVERY',
+          });
 
         const pedidoMinimo = round2(Number(zona.pedidoMinimo));
         if (subtotalPlatillos < pedidoMinimo) {
@@ -690,6 +745,32 @@ class DomiciliosService {
 
         const costoEnvio = round2(Number(zona.costoEnvio));
         const total = round2(subtotalPlatillos + costoEnvio);
+
+        // Si el cliente envió totalEsperado (campo opcional fuera de la huella de idempotencia),
+        // rechazar con 409 PRECIOS_CAMBIARON cuando el total recalculado en servidor difiera.
+        if (input.totalEsperado !== undefined && input.totalEsperado !== null) {
+          const totalEsperado = round2(Number(input.totalEsperado));
+          if (Math.abs(totalEsperado - total) > 0.009) {
+            throw new AppError(
+              'Los precios cambiaron antes de confirmar el pedido. Revisa el nuevo total e intenta nuevamente.',
+              409,
+              'PRECIOS_CAMBIARON',
+              {
+                totalEsperado,
+                totalActual: total,
+                subtotalPlatillos,
+                costoEnvio,
+                detalles: detallesPreparados.map((d) => ({
+                  platilloId: d.platilloId,
+                  nombrePlatillo: d.nombrePlatillo,
+                  cantidad: d.cantidad,
+                  precioUnitario: d.precioUnitario,
+                  subtotal: d.subtotal,
+                })),
+              },
+            );
+          }
+        }
 
         // 3. Resolver o crear cliente y dirección de entrega
         const { cliente, direccion } = await ClientesDomicilioService.resolverClienteYDireccionEnTx(
@@ -1326,19 +1407,7 @@ class DomiciliosService {
    */
   static async liquidarPedido(user, pedidoId, input, clientMeta) {
     const idempotencyKey = input.idempotencyKey;
-    const huella = createHash('sha256')
-      .update(
-        JSON.stringify({
-          pedidoId,
-          metodoPago: input.metodoPago,
-          montoRecibidoRepartidor:
-            input.metodoPago === MetodoPago.EFECTIVO && input.montoRecibidoRepartidor !== undefined
-              ? round2(Number(input.montoRecibidoRepartidor))
-              : null,
-          referenciaPago: input.referenciaPago?.trim() || null,
-        }),
-      )
-      .digest('hex');
+    const huella = calcularHuellaLiquidacion(pedidoId, input);
 
     const buscarLiquidacionPrevia = async (transaction) => {
       const previo = await PedidoDomicilio.findOne({
@@ -1366,6 +1435,17 @@ class DomiciliosService {
       return await withTransaction(async (tx) => {
         const concurrente = await buscarLiquidacionPrevia(tx);
         if (concurrente) return concurrente;
+
+        // Orden fijo de bloqueos (caja -> pedido -> ingredientes) para serializar liquidaciones concurrentes
+        // y evitar deadlocks frente a cerrarCaja.
+        const cajaAbierta = await CajaSesion.findOne({
+          where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
+          lock: tx.LOCK.UPDATE,
+          transaction: tx,
+        });
+        if (!cajaAbierta) {
+          throw new BadRequestError('Abre una sesión de caja antes de liquidar el pedido.');
+        }
 
         // Bloqueo pesimista sobre el pedido para impedir doble liquidación concurrente
         const pedido = await PedidoDomicilio.findOne({
@@ -1417,7 +1497,15 @@ class DomiciliosService {
         const facturadaAlRecibir = Boolean(pedido.ventaId);
         let checkoutRes;
         if (facturadaAlRecibir) {
-          checkoutRes = await cobrarFacturaPendiente(tx, user, pedido, metodoPago, montoRecibidoRepartidor, referenciaPago);
+          checkoutRes = await cobrarFacturaPendiente(
+            tx,
+            user,
+            pedido,
+            metodoPago,
+            montoRecibidoRepartidor,
+            referenciaPago,
+            cajaAbierta,
+          );
         } else {
           const comanda = await Comanda.findOne({
             where: { pedidoDomicilioId: pedido.id, sucursalId: user.sucursalId },
@@ -1550,4 +1638,6 @@ class DomiciliosService {
 module.exports = {
   DomiciliosService,
   cotizarPlatillosYValidarStockLectura,
+  calcularHuellaCreacion,
+  calcularHuellaLiquidacion,
 };

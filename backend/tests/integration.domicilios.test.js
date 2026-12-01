@@ -28,13 +28,19 @@ const {
   Rol,
   Sucursal,
   TipoMovimientoCaja,
+  TipoServicio,
   Usuario,
+  Venta,
 } = require('../src/models');
 const { createApp } = require('../src/app');
 const { CajaService } = require('../src/services/caja.service');
+const { CheckoutService } = require('../src/services/checkout.service');
 const { DomiciliosService } = require('../src/services/domicilios.service');
+const { FacturasService } = require('../src/services/facturas.service');
 const { obtenerPermisosEfectivos } = require('../src/services/permisos.service');
+const { ReportesService } = require('../src/services/reportes.service');
 const { ZonasEntregaService } = require('../src/services/zonas-entrega.service');
+const { toIsoDateInTimezone } = require('../src/shared/utils/dates');
 
 /**
  * Suite de integración integral del módulo de Servicio a Domicilio (PostgreSQL + API HTTP).
@@ -202,10 +208,10 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
       await new Promise((resolve) => ephemeralServer.close(resolve));
     }
     if (usuariosCreados.length > 0) {
-      await Usuario.update({ activo: false }, { where: { id: usuariosCreados } }).catch(() => {});
+      await Usuario.update({ activo: false }, { where: { id: usuariosCreados } }).catch(() => { });
     }
     if (sucursal) {
-      await Sucursal.update({ activa: false }, { where: { id: sucursal.id } }).catch(() => {});
+      await Sucursal.update({ activa: false }, { where: { id: sucursal.id } }).catch(() => { });
     }
     await disconnectDatabase();
   });
@@ -756,9 +762,9 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     );
     const cancelado = await DomiciliosService.actualizarEstado(
       cajero.actor, pedido.id, {
-        estadoNuevo: EstadoPedidoDomicilio.CANCELADO,
-        motivo: 'Cliente canceló después de entrar a cocina',
-      }, CLIENT_META,
+      estadoNuevo: EstadoPedidoDomicilio.CANCELADO,
+      motivo: 'Cliente canceló después de entrar a cocina',
+    }, CLIENT_META,
     );
     assert.equal(cancelado.venta.factura.estado, EstadoFactura.ANULADA);
     assert.equal(await CajaMovimiento.count({ where: { ventaId: ticket.venta.id } }), 0);
@@ -805,5 +811,678 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.ok(totalPedidosDb >= 4);
     const [okPing] = await sequelize.query('SELECT 1 AS ok');
     assert.equal(okPing[0].ok, 1);
+  });
+
+  it('Fase 1: permite preparación, cancelación y fallo de CONTRA_ENTREGA con caja cerrada, mantiene exigencia en cobro y serializa liquidaciones concurrentes', async () => {
+    // Confirmamos que la caja quedó cerrada tras el test anterior
+    assert.equal(await CajaService.obtenerCajaActual(sucursal.id, false), null);
+
+    // (vii) Una venta normal sigue exigiendo caja abierta
+    await assert.rejects(
+      () =>
+        CheckoutService.confirmarVenta(
+          cajero.actor,
+          {
+            tipoServicio: TipoServicio.MOSTRADOR,
+            metodoPago: MetodoPago.EFECTIVO,
+            montoRecibido: 80,
+            items: [{ platilloId: platillo.id, cantidad: 1 }],
+          },
+          CLIENT_META,
+        ),
+      (err) => err.statusCode === 400 && /No se permite vender sin caja abierta/i.test(err.message),
+    );
+
+    // (i) Caja cerrada: pedido CONTRA_ENTREGA avanza a EN_PREPARACION, genera PENDIENTE_COBRO con caja_sesion_id = null y descuenta inventario
+    const stockAntesCanc = Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz);
+    const pCanc = await DomiciliosService.crearPedido(
+      cajero.actor,
+      {
+        idempotencyKey: crypto.randomUUID(),
+        zonaEntregaId: zonaActiva.id,
+        modalidadPago: ModalidadPagoDomicilio.CONTRA_ENTREGA,
+        metodoPago: MetodoPago.EFECTIVO,
+        cliente: { nombre: 'Cliente Caja Cerrada Canc', telefono: '5500-9910' },
+        direccionNueva: { direccion: '1a Calle 1-10 Zona 10' },
+        items: [{ platilloId: platillo.id, cantidad: 1 }],
+      },
+      CLIENT_META,
+    );
+    const enPrepCanc = await DomiciliosService.actualizarEstado(
+      chef.actor,
+      pCanc.pedido.id,
+      { estadoNuevo: EstadoPedidoDomicilio.EN_PREPARACION },
+      CLIENT_META,
+    );
+    assert.ok(enPrepCanc.ticket?.venta?.id);
+    const ventaPendienteCanc = await Venta.findByPk(enPrepCanc.ticket.venta.id);
+    assert.equal(ventaPendienteCanc.estado, EstadoVenta.PENDIENTE_COBRO);
+    assert.equal(ventaPendienteCanc.cajaSesionId, null);
+    assert.equal(Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz), stockAntesCanc - 8);
+    assert.equal(await CajaMovimiento.count({ where: { ventaId: ventaPendienteCanc.id } }), 0);
+
+    // (ii) Caja cerrada: cancelar en EN_PREPARACION anula factura, reintegra y registra merma (efecto neto = -8 oz), sin movimientos de caja
+    const canceladoCerrada = await DomiciliosService.actualizarEstado(
+      cajero.actor,
+      pCanc.pedido.id,
+      { estadoNuevo: EstadoPedidoDomicilio.CANCELADO, motivo: 'Cliente canceló con caja cerrada' },
+      CLIENT_META,
+    );
+    assert.equal(canceladoCerrada.estado, EstadoPedidoDomicilio.CANCELADO);
+    assert.equal(canceladoCerrada.facturaAnuladaCierre, true);
+    assert.equal(canceladoCerrada.mermaGenerada, true);
+    const ventaCancFinal = await Venta.findByPk(ventaPendienteCanc.id);
+    assert.equal(ventaCancFinal.estado, EstadoVenta.ANULADA);
+    assert.equal(ventaCancFinal.cajaSesionId, null);
+    assert.equal(Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz), stockAntesCanc - 8);
+    assert.equal(await CajaMovimiento.count({ where: { ventaId: ventaPendienteCanc.id } }), 0);
+
+    const logAnulSinCaja = await AuditoriaLog.findOne({
+      where: {
+        sucursalId: sucursal.id,
+        accion: ACCIONES_AUDITORIA.ANULACION_FACTURA,
+        entidadId: String(enPrepCanc.ticket.factura.id),
+      },
+    });
+    assert.ok(logAnulSinCaja);
+    assert.equal(logAnulSinCaja.cajaSesionId, null);
+
+    // (iii) Caja cerrada: FALLIDO desde EN_RUTA funciona igual (anula factura, reintegra + merma neto -8 oz, sin caja)
+    const stockAntesFall = Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz);
+    const pFall = await DomiciliosService.crearPedido(
+      cajero.actor,
+      {
+        idempotencyKey: crypto.randomUUID(),
+        zonaEntregaId: zonaActiva.id,
+        modalidadPago: ModalidadPagoDomicilio.CONTRA_ENTREGA,
+        metodoPago: MetodoPago.EFECTIVO,
+        cliente: { nombre: 'Cliente Caja Cerrada Fall', telefono: '5500-9911' },
+        direccionNueva: { direccion: '2a Calle 2-20 Zona 10' },
+        items: [{ platilloId: platillo.id, cantidad: 1 }],
+      },
+      CLIENT_META,
+    );
+    const enPrepFall = await DomiciliosService.actualizarEstado(
+      chef.actor,
+      pFall.pedido.id,
+      { estadoNuevo: EstadoPedidoDomicilio.EN_PREPARACION },
+      CLIENT_META,
+    );
+    await DomiciliosService.actualizarEstado(chef.actor, pFall.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.LISTO }, CLIENT_META);
+    await DomiciliosService.tomarPedido(repartidor1.actor, pFall.pedido.id, CLIENT_META);
+    await DomiciliosService.actualizarEstado(repartidor1.actor, pFall.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.EN_RUTA }, CLIENT_META);
+    const fallidoCerrada = await DomiciliosService.actualizarEstado(
+      repartidor1.actor,
+      pFall.pedido.id,
+      { estadoNuevo: EstadoPedidoDomicilio.FALLIDO, motivo: 'Cliente no atendió con caja cerrada' },
+      CLIENT_META,
+    );
+    assert.equal(fallidoCerrada.estado, EstadoPedidoDomicilio.FALLIDO);
+    assert.equal(fallidoCerrada.facturaAnuladaCierre, true);
+    assert.equal(fallidoCerrada.mermaGenerada, true);
+    assert.equal(Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz), stockAntesFall - 8);
+    assert.equal(await CajaMovimiento.count({ where: { ventaId: enPrepFall.ticket.venta.id } }), 0);
+
+    // (v) Caja cerrada: preparar, entregar y confirmar cobro funciona, pero liquidar falla con mensaje actual
+    const pLiq = await DomiciliosService.crearPedido(
+      cajero.actor,
+      {
+        idempotencyKey: crypto.randomUUID(),
+        zonaEntregaId: zonaActiva.id,
+        modalidadPago: ModalidadPagoDomicilio.CONTRA_ENTREGA,
+        metodoPago: MetodoPago.EFECTIVO,
+        cliente: { nombre: 'Cliente Liquidacion Concurrente', telefono: '5500-9912' },
+        direccionNueva: { direccion: '3a Calle 3-30 Zona 10' },
+        items: [{ platilloId: platillo.id, cantidad: 1 }],
+      },
+      CLIENT_META,
+    );
+    const enPrepLiq = await DomiciliosService.actualizarEstado(
+      chef.actor,
+      pLiq.pedido.id,
+      { estadoNuevo: EstadoPedidoDomicilio.EN_PREPARACION },
+      CLIENT_META,
+    );
+    await DomiciliosService.actualizarEstado(chef.actor, pLiq.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.LISTO }, CLIENT_META);
+    await DomiciliosService.tomarPedido(repartidor1.actor, pLiq.pedido.id, CLIENT_META);
+    await DomiciliosService.actualizarEstado(repartidor1.actor, pLiq.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.EN_RUTA }, CLIENT_META);
+    await DomiciliosService.actualizarEstado(repartidor1.actor, pLiq.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.ENTREGADO }, CLIENT_META);
+    await DomiciliosService.confirmarCobroRepartidor(repartidor1.actor, pLiq.pedido.id, CLIENT_META);
+
+    await assert.rejects(
+      () =>
+        DomiciliosService.liquidarPedido(
+          cajero.actor,
+          pLiq.pedido.id,
+          { idempotencyKey: crypto.randomUUID(), metodoPago: MetodoPago.EFECTIVO, montoRecibidoRepartidor: 95 },
+          CLIENT_META,
+        ),
+      (err) => err.statusCode === 400 && /Abre una sesión de caja antes de liquidar el pedido/i.test(err.message),
+    );
+
+    // (vi) Abrir caja y lanzar dos liquidaciones concurrentes con distintas claves: solo una gana
+    const nuevaCaja = await CajaService.abrirCaja(admin.actor, { montoInicial: 200, observaciones: 'Turno Fase 1' }, CLIENT_META);
+    const resultadosLiq = await Promise.allSettled([
+      DomiciliosService.liquidarPedido(
+        cajero.actor,
+        pLiq.pedido.id,
+        { idempotencyKey: crypto.randomUUID(), metodoPago: MetodoPago.EFECTIVO, montoRecibidoRepartidor: 95 },
+        CLIENT_META,
+      ),
+      DomiciliosService.liquidarPedido(
+        cajero.actor,
+        pLiq.pedido.id,
+        { idempotencyKey: crypto.randomUUID(), metodoPago: MetodoPago.EFECTIVO, montoRecibidoRepartidor: 95 },
+        CLIENT_META,
+      ),
+    ]);
+    const okLiq = resultadosLiq.filter((r) => r.status === 'fulfilled');
+    const errLiq = resultadosLiq.filter((r) => r.status === 'rejected');
+    assert.equal(okLiq.length, 1);
+    assert.equal(errLiq.length, 1);
+    assert.equal(errLiq[0].reason.statusCode, 409);
+
+    const ventaCobrada = await Venta.findByPk(enPrepLiq.ticket.venta.id);
+    assert.equal(ventaCobrada.estado, EstadoVenta.COMPLETADA);
+    assert.equal(ventaCobrada.cajaSesionId, nuevaCaja.id);
+    assert.equal(
+      await CajaMovimiento.count({
+        where: { ventaId: ventaCobrada.id, tipo: TipoMovimientoCaja.INGRESO_VENTA },
+      }),
+      1,
+    );
+
+    // Dejar la caja cerrada limpiamente al finalizar Fase 1
+    const cajaFinalFase1 = await CajaService.obtenerCajaActual(sucursal.id, false);
+    const cerradaFinal = await CajaService.cerrarCaja(
+      admin.actor,
+      { montoContadoEfectivo: cajaFinalFase1.montoEsperadoEfectivo, vouchers: [] },
+      CLIENT_META,
+    );
+    assert.equal(cerradaFinal.diferencia, 0);
+  });
+
+  it('Fase 2: separa cobrado_en y cobrado_por_id, reporta en fecha de cobro, expone porCobrar informativo y usa índice compuesto', async () => {
+    const hoyDate = new Date();
+    const haceDosDiasDate = new Date(hoyDate.getTime() - 48 * 60 * 60 * 1000);
+    const fechaHoy = toIsoDateInTimezone(hoyDate);
+    const fechaPasada = toIsoDateInTimezone(haceDosDiasDate);
+
+    // Capturar ingresos y porCobrar de hoy antes del escenario para comparar incrementos exactos
+    const resumenAntes = await ReportesService.obtenerResumen(sucursal.id, fechaHoy, fechaHoy);
+    const ingresosAntesHoy = resumenAntes.kpis.ingresosTotales;
+    const cantidadAntesHoy = resumenAntes.kpis.cantidadVentas;
+    const porCobrarAntesCantidad = resumenAntes.porCobrar.cantidad;
+    const porCobrarAntesMonto = resumenAntes.porCobrar.monto;
+
+    // 1. Crear pedido CONTRA_ENTREGA y pasarlo a EN_PREPARACION como CHEF (caja cerrada)
+    const creado = await DomiciliosService.crearPedido(
+      admin.actor,
+      {
+        idempotencyKey: `fase2-crossday-${RUN_TAG}`,
+        zonaEntregaId: zonaActiva.id,
+        modalidadPago: ModalidadPagoDomicilio.CONTRA_ENTREGA,
+        metodoPago: MetodoPago.EFECTIVO,
+        cliente: { nombre: 'Cliente Cruce Dia', telefono: '55119922' },
+        direccionNueva: { direccion: '8a Calle 3-20 Zona 10' },
+        items: [{ platilloId: platillo.id, cantidad: 1 }],
+      },
+      CLIENT_META,
+    );
+
+    const enPrep = await DomiciliosService.actualizarEstado(
+      chef.actor,
+      creado.pedido.id,
+      { estadoNuevo: EstadoPedidoDomicilio.EN_PREPARACION },
+      CLIENT_META,
+    );
+    const ventaId = enPrep.ticket.venta.id;
+    const facturaId = enPrep.ticket.factura.id;
+    const totalPedido = Number(enPrep.total);
+
+    const ventaPendiente = await Venta.findByPk(ventaId);
+    assert.equal(ventaPendiente.estado, EstadoVenta.PENDIENTE_COBRO);
+    assert.equal(ventaPendiente.usuarioId, chef.actor.id);
+    assert.equal(ventaPendiente.cobradoEn, null);
+    assert.equal(ventaPendiente.cobradoPorId, null);
+
+    // 2. Mientras está PENDIENTE_COBRO, debe aparecer en porCobrar (informativo) SIN sumar a ingresos
+    const resumenPendiente = await ReportesService.obtenerResumen(sucursal.id, fechaHoy, fechaHoy);
+    assert.equal(resumenPendiente.kpis.ingresosTotales, ingresosAntesHoy);
+    assert.equal(resumenPendiente.kpis.cantidadVentas, cantidadAntesHoy);
+    assert.equal(resumenPendiente.porCobrar.cantidad, porCobrarAntesCantidad + 1);
+    assert.equal(resumenPendiente.porCobrar.monto, Number((porCobrarAntesMonto + totalPedido).toFixed(2)));
+    assert.equal(resumenPendiente.kpis.pendientesCobroCantidad, porCobrarAntesCantidad + 1);
+    assert.equal(resumenPendiente.kpis.pendientesCobroMonto, Number((porCobrarAntesMonto + totalPedido).toFixed(2)));
+
+    // 3. Simular que la venta y su factura se emitieron hace 2 días (fechaPasada)
+    await sequelize.query(
+      'UPDATE "ventas" SET "created_at" = :fechaPasada WHERE "id" = :ventaId',
+      { replacements: { fechaPasada: haceDosDiasDate, ventaId } },
+    );
+    await sequelize.query(
+      'UPDATE "facturas" SET "created_at" = :fechaPasada WHERE "id" = :facturaId',
+      { replacements: { fechaPasada: haceDosDiasDate, facturaId } },
+    );
+
+    // 4. Avanzar pedido hasta ENTREGADO, abrir caja y liquidar hoy como CAJERO (usuario distinto al CHEF)
+    const listo = await DomiciliosService.actualizarEstado(
+      chef.actor,
+      creado.pedido.id,
+      { estadoNuevo: EstadoPedidoDomicilio.LISTO },
+      CLIENT_META,
+    );
+    assert.equal(listo.estado, EstadoPedidoDomicilio.LISTO);
+    await DomiciliosService.tomarPedido(repartidor1.actor, creado.pedido.id, CLIENT_META);
+    await DomiciliosService.actualizarEstado(
+      repartidor1.actor,
+      creado.pedido.id,
+      { estadoNuevo: EstadoPedidoDomicilio.EN_RUTA },
+      CLIENT_META,
+    );
+    const entregado = await DomiciliosService.actualizarEstado(
+      repartidor1.actor,
+      creado.pedido.id,
+      { estadoNuevo: EstadoPedidoDomicilio.ENTREGADO },
+      CLIENT_META,
+    );
+    assert.equal(entregado.estado, EstadoPedidoDomicilio.ENTREGADO);
+    await DomiciliosService.confirmarCobroRepartidor(repartidor1.actor, creado.pedido.id, CLIENT_META);
+
+    const cajaFase2 = await CajaService.abrirCaja(admin.actor, { montoInicial: 200 }, CLIENT_META);
+
+    await DomiciliosService.liquidarPedido(
+      cajero.actor,
+      creado.pedido.id,
+      {
+        idempotencyKey: `fase2-liq-${RUN_TAG}`,
+        metodoPago: MetodoPago.EFECTIVO,
+        montoRecibidoRepartidor: totalPedido,
+      },
+      CLIENT_META,
+    );
+
+    // 5. Verificar que conserva usuarioId original (chef) y registra cobradoPorId (cajero) + cobradoEn (hoy)
+    const ventaLiquidada = await Venta.findByPk(ventaId);
+    assert.equal(ventaLiquidada.estado, EstadoVenta.COMPLETADA);
+    assert.equal(ventaLiquidada.usuarioId, chef.actor.id, 'Debe conservar el creador/facturador original');
+    assert.equal(ventaLiquidada.cobradoPorId, cajero.actor.id, 'Debe registrar quién cobró la venta');
+    assert.ok(ventaLiquidada.cobradoEn instanceof Date, 'Debe registrar fecha real de cobro');
+    assert.equal(toIsoDateInTimezone(ventaLiquidada.cobradoEn), fechaHoy);
+
+    // 6. Reportes deben imputar la venta en fechaHoy y NO en fechaPasada
+    const resumenPasado = await ReportesService.obtenerResumen(sucursal.id, fechaPasada, fechaPasada);
+    assert.equal(resumenPasado.kpis.cantidadVentas, 0);
+    assert.equal(resumenPasado.kpis.ingresosTotales, 0);
+
+    const balancePasado = await ReportesService.obtenerBalance(sucursal.id, fechaPasada, fechaPasada);
+    assert.equal(balancePasado.totalCobrado, 0);
+
+    const topPasado = await ReportesService.productosMasVendidos(sucursal.id, fechaPasada, fechaPasada, 10);
+    assert.equal(topPasado.length, 0);
+
+    const resumenDespues = await ReportesService.obtenerResumen(sucursal.id, fechaHoy, fechaHoy);
+    assert.equal(resumenDespues.kpis.cantidadVentas, cantidadAntesHoy + 1);
+    assert.equal(resumenDespues.kpis.ingresosTotales, Number((ingresosAntesHoy + totalPedido).toFixed(2)));
+    assert.equal(resumenDespues.porCobrar.cantidad, porCobrarAntesCantidad);
+    assert.equal(resumenDespues.porCobrar.monto, porCobrarAntesMonto);
+
+    const serie = await ReportesService.ventasPorPeriodo(sucursal.id, fechaPasada, fechaHoy);
+    const diaPasado = serie.find((d) => d.fecha === fechaPasada);
+    const diaHoy = serie.find((d) => d.fecha === fechaHoy);
+    assert.equal(diaPasado?.cantidadVentas ?? 0, 0);
+    assert.ok(diaHoy && diaHoy.cantidadVentas >= cantidadAntesHoy + 1);
+
+    const topHoy = await ReportesService.productosMasVendidos(sucursal.id, fechaHoy, fechaHoy, 10);
+    assert.ok(topHoy.some((p) => Number(p.platilloId) === platillo.id));
+
+    // 7. Alcance de turno del cajero en Facturas: incluye la factura emitida hace 2 días pero liquidada hoy
+    const facturasTurno = await FacturasService.listar(sucursal.id, {}, cajero.actor);
+    assert.ok(
+      facturasTurno.items.some((f) => Number(f.id) === facturaId),
+      'El cajero debe ver en su turno la factura liquidada hoy aunque se haya emitido en otra fecha',
+    );
+
+    // 8. Venta normal MOSTRADOR sigue registrando cobradoEn y cobradoPorId inmediatamente
+    const ventaNormal = await CheckoutService.confirmarVenta(
+      cajero.actor,
+      {
+        idempotencyKey: `fase2-normal-${RUN_TAG}`,
+        tipoServicio: TipoServicio.MOSTRADOR,
+        metodoPago: MetodoPago.EFECTIVO,
+        montoRecibido: 100,
+        items: [{ platilloId: platillo.id, cantidad: 1 }],
+      },
+      CLIENT_META,
+    );
+    const ventaNormalDb = await Venta.findByPk(ventaNormal.venta.id);
+    assert.equal(ventaNormalDb.estado, EstadoVenta.COMPLETADA);
+    assert.equal(ventaNormalDb.usuarioId, cajero.actor.id);
+    assert.equal(ventaNormalDb.cobradoPorId, cajero.actor.id);
+    assert.ok(ventaNormalDb.cobradoEn instanceof Date);
+
+    // 9. Verificar con EXPLAIN que PostgreSQL reconoce y usa idx_ventas_sucursal_estado_cobrado_en
+    const [planRow] = await sequelize.transaction(async (t) => {
+      await sequelize.query('SET LOCAL enable_seqscan = off', { transaction: t });
+      return sequelize.query(
+        `EXPLAIN (FORMAT JSON)
+         SELECT COUNT(*) FROM ventas
+         WHERE sucursal_id = :sucursalId AND estado = 'COMPLETADA'
+           AND COALESCE(cobrado_en, created_at) >= :desde
+           AND COALESCE(cobrado_en, created_at) <= :hasta`,
+        {
+          replacements: { sucursalId: sucursal.id, desde: haceDosDiasDate, hasta: hoyDate },
+          type: sequelize.QueryTypes.SELECT,
+          transaction: t,
+        },
+      );
+    });
+    const planText = JSON.stringify(planRow);
+    assert.match(
+      planText,
+      /idx_ventas_sucursal_estado_cobrado_en/,
+      `Se esperaba uso del índice compuesto en EXPLAIN, recibido: ${planText}`,
+    );
+
+    // Cerrar caja limpiamente
+    const cajaAlCierre = await CajaService.obtenerCajaActual(sucursal.id, false);
+    assert.equal(cajaAlCierre.id, cajaFase2.id);
+    const cierre = await CajaService.cerrarCaja(
+      admin.actor,
+      { montoContadoEfectivo: cajaAlCierre.montoEsperadoEfectivo, vouchers: [] },
+      CLIENT_META,
+    );
+    assert.equal(cierre.diferencia, 0);
+  });
+
+  it('Fase 4: oculta motivoCierre interno en seguimiento público (CANCELADO y FALLIDO), devuelve mensajeCierre genérico y conserva motivoCierre para el personal', async () => {
+    const motivoSecretoCanc = `INTERNO_CANC_${RUN_TAG}_CLIENTE_AGRESIVO`;
+    const motivoSecretoFall = `INTERNO_FALL_${RUN_TAG}_ZONA_RIESGOSA`;
+
+    // 1. Pedido WEB cancelado por personal
+    const rWebCanc = await api('POST', '/public/pedidos', null, {
+      idempotencyKey: crypto.randomUUID(),
+      codigoSucursal: sucursal.codigo,
+      tipoEntrega: 'DELIVERY',
+      zonaEntregaId: zonaActiva.id,
+      direccion: '10a Avenida 4-15 Zona 10',
+      metodoPagoEsperado: MetodoPago.EFECTIVO,
+      formIniciadoEn: Date.now() - 10_000,
+      empresaWeb: '',
+      cliente: { nombre: 'Cliente Seg Canc', telefono: '5522-7701', nit: 'CF' },
+      items: [{ platilloId: platillo.id, cantidad: 1 }],
+    });
+    assert.equal(rWebCanc.status, 201);
+    const tokenCanc = rWebCanc.body.data.trackingToken;
+    const pedCancDb = await PedidoDomicilio.findOne({ where: { trackingToken: tokenCanc } });
+    assert.ok(pedCancDb);
+
+    await DomiciliosService.actualizarEstado(
+      cajero.actor,
+      pedCancDb.id,
+      { estadoNuevo: EstadoPedidoDomicilio.CANCELADO, motivo: motivoSecretoCanc },
+      CLIENT_META,
+    );
+
+    const rSegCanc = await api('GET', `/public/pedidos/${tokenCanc}`, null);
+    assert.equal(rSegCanc.status, 200);
+    const rawSegCanc = JSON.stringify(rSegCanc.body);
+    assert.ok(!rawSegCanc.includes(motivoSecretoCanc), 'El seguimiento público NUNCA debe filtrar motivoCierre');
+    assert.equal('motivoCierre' in rSegCanc.body.data, false, 'La clave motivoCierre no debe existir en respuesta pública');
+    assert.equal(
+      rSegCanc.body.data.mensajeCierre,
+      'Tu pedido fue cancelado. Si tienes dudas, comunícate con la sucursal.',
+    );
+
+    // El personal autenticado SÍ sigue viendo el motivoCierre interno
+    const rStaffCanc = await api('GET', `/domicilios/pedidos/${pedCancDb.id}`, cajero.jwt);
+    assert.equal(rStaffCanc.status, 200);
+    assert.equal(rStaffCanc.body.data.motivoCierre, motivoSecretoCanc);
+
+    // 2. Pedido WEB marcado FALLIDO en ruta por repartidor (con caja cerrada, aprovechando Fase 1)
+    const rWebFall = await api('POST', '/public/pedidos', null, {
+      idempotencyKey: crypto.randomUUID(),
+      codigoSucursal: sucursal.codigo,
+      tipoEntrega: 'DELIVERY',
+      zonaEntregaId: zonaActiva.id,
+      direccion: '11a Avenida 5-20 Zona 10',
+      metodoPagoEsperado: MetodoPago.EFECTIVO,
+      formIniciadoEn: Date.now() - 10_000,
+      empresaWeb: '',
+      cliente: { nombre: 'Cliente Seg Fall', telefono: '5522-7702', nit: 'CF' },
+      items: [{ platilloId: platillo.id, cantidad: 1 }],
+    });
+    assert.equal(rWebFall.status, 201);
+    const tokenFall = rWebFall.body.data.trackingToken;
+    const pedFallDb = await PedidoDomicilio.findOne({ where: { trackingToken: tokenFall } });
+    assert.ok(pedFallDb);
+
+    await DomiciliosService.actualizarEstado(chef.actor, pedFallDb.id, { estadoNuevo: EstadoPedidoDomicilio.EN_PREPARACION }, CLIENT_META);
+    await DomiciliosService.actualizarEstado(chef.actor, pedFallDb.id, { estadoNuevo: EstadoPedidoDomicilio.LISTO }, CLIENT_META);
+    await DomiciliosService.tomarPedido(repartidor1.actor, pedFallDb.id, CLIENT_META);
+    await DomiciliosService.actualizarEstado(repartidor1.actor, pedFallDb.id, { estadoNuevo: EstadoPedidoDomicilio.EN_RUTA }, CLIENT_META);
+    await DomiciliosService.actualizarEstado(
+      repartidor1.actor,
+      pedFallDb.id,
+      { estadoNuevo: EstadoPedidoDomicilio.FALLIDO, motivo: motivoSecretoFall },
+      CLIENT_META,
+    );
+
+    const rSegFall = await api('GET', `/public/pedidos/${tokenFall}`, null);
+    assert.equal(rSegFall.status, 200);
+    const rawSegFall = JSON.stringify(rSegFall.body);
+    assert.ok(!rawSegFall.includes(motivoSecretoFall), 'El seguimiento público NUNCA debe filtrar motivoCierre de FALLIDO');
+    assert.equal('motivoCierre' in rSegFall.body.data, false);
+    assert.equal(
+      rSegFall.body.data.mensajeCierre,
+      'No pudimos completar la entrega de tu pedido. Comunícate con la sucursal.',
+    );
+
+    const rStaffFall = await api('GET', `/domicilios/pedidos/${pedFallDb.id}`, admin.jwt);
+    assert.equal(rStaffFall.status, 200);
+    assert.equal(rStaffFall.body.data.motivoCierre, motivoSecretoFall);
+  });
+
+  it('Fase 5: recargo configurable por sucursal (CRUD, auditoría, /public/menu, /ventas/menu, DELIVERY vs LLEVAR/MOSTRADOR, 409 PRECIOS_CAMBIARON y KPI)', async () => {
+    // 1. RBAC: cajero sin domicilios:configurar recibe 403 al modificar o previsualizar recargo
+    const rCajPut = await api('PUT', '/domicilios/recargo', cajero.jwt, {
+      activo: true,
+      tipo: 'PORCENTAJE',
+      valor: 10,
+      redondeoA: 0.5,
+      aplicaAMenusEspeciales: true,
+    });
+    assert.equal(rCajPut.status, 403);
+
+    // 2. Admin consulta default inactivo y previsualiza
+    const rGetInit = await api('GET', '/domicilios/recargo', admin.jwt);
+    assert.equal(rGetInit.status, 200);
+    assert.equal(rGetInit.body.data.activo, false);
+
+    const rPreview = await api('POST', '/domicilios/recargo/previsualizar', admin.jwt, {
+      activo: true,
+      tipo: 'PORCENTAJE',
+      valor: 10,
+      redondeoA: 0.5,
+      aplicaAMenusEspeciales: true,
+    });
+    assert.equal(rPreview.status, 200);
+    const ejPlatillo = rPreview.body.data.ejemplos.find((e) => e.id === platillo.id);
+    assert.ok(ejPlatillo);
+    assert.equal(ejPlatillo.precioBase, 80);
+    assert.equal(ejPlatillo.precioDomicilio, 88);
+    assert.equal(ejPlatillo.recargoUnitario, 8);
+
+    // 3. Admin activa recargo 10% (redondeo Q0.50) -> auditoría RECARGO_DOMICILIO_MODIFICADO severidad MEDIA
+    const rPut = await api('PUT', '/domicilios/recargo', admin.jwt, {
+      activo: true,
+      tipo: 'PORCENTAJE',
+      valor: 10,
+      redondeoA: 0.5,
+      aplicaAMenusEspeciales: true,
+    });
+    assert.equal(rPut.status, 200);
+    assert.equal(rPut.body.data.activo, true);
+    assert.equal(rPut.body.data.valor, 10);
+
+    const logRecargo = await AuditoriaLog.findOne({
+      where: {
+        sucursalId: sucursal.id,
+        accion: ACCIONES_AUDITORIA.RECARGO_DOMICILIO_MODIFICADO,
+      },
+      order: [['id', 'DESC']],
+    });
+    assert.ok(logRecargo, 'Debe auditarse RECARGO_DOMICILIO_MODIFICADO');
+    assert.equal(logRecargo.severidad, SEVERIDADES_AUDITORIA.MEDIA);
+
+    // 4. /public/menu y /ventas/menu devuelven precioVenta (Q80) y precioDomicilio (Q88) calculado en servidor
+    const rMenuPub = await api('GET', `/public/menu?sucursal=${sucursal.codigo}`, null);
+    assert.equal(rMenuPub.status, 200);
+    const pPub = rMenuPub.body.data.platillos.find((p) => p.id === platillo.id);
+    assert.equal(pPub.precioVenta, 80);
+    assert.equal(pPub.precioDomicilio, 88);
+
+    const rMenuPos = await api('GET', '/ventas/menu', cajero.jwt);
+    assert.equal(rMenuPos.status, 200);
+    const pPos = rMenuPos.body.data.platillos.find((p) => p.id === platillo.id);
+    assert.equal(pPos.precioVenta, 80);
+    assert.equal(pPos.precioDomicilio, 88);
+
+    // 5. Portal público LLEVAR NO aplica recargo (Q80); DELIVERY SÍ aplica recargo 1 sola vez (Q88 + Q15 envío = Q103)
+    const rWebLlevar = await api('POST', '/public/pedidos', null, {
+      idempotencyKey: crypto.randomUUID(),
+      codigoSucursal: sucursal.codigo,
+      tipoEntrega: 'LLEVAR',
+      metodoPagoEsperado: MetodoPago.EFECTIVO,
+      totalEsperado: 80,
+      formIniciadoEn: Date.now() - 10_000,
+      empresaWeb: '',
+      cliente: { nombre: 'Cliente Llevar Sin Recargo', telefono: '5588-1001', nit: 'CF' },
+      items: [{ platilloId: platillo.id, cantidad: 1 }],
+    });
+    assert.equal(rWebLlevar.status, 201);
+    assert.equal(rWebLlevar.body.data.subtotalPlatillos, 80);
+    assert.equal(rWebLlevar.body.data.total, 80);
+
+    // 6. totalEsperado desactualizado en DELIVERY -> 409 PRECIOS_CAMBIARON sin crear pedido
+    const pedidosAntes409 = await PedidoDomicilio.count({ where: { sucursalId: sucursal.id } });
+    const rWeb409 = await api('POST', '/public/pedidos', null, {
+      idempotencyKey: crypto.randomUUID(),
+      codigoSucursal: sucursal.codigo,
+      tipoEntrega: 'DELIVERY',
+      zonaEntregaId: zonaActiva.id,
+      direccion: '7a Avenida 10-10 Zona 10',
+      metodoPagoEsperado: MetodoPago.EFECTIVO,
+      totalEsperado: 95, // precio viejo sin recargo (80 + 15) vs actual (88 + 15 = 103)
+      formIniciadoEn: Date.now() - 10_000,
+      empresaWeb: '',
+      cliente: { nombre: 'Cliente Precio Viejo', telefono: '5588-1002', nit: 'CF' },
+      items: [{ platilloId: platillo.id, cantidad: 1 }],
+    });
+    assert.equal(rWeb409.status, 409);
+    assert.equal(rWeb409.body.error.code, 'PRECIOS_CAMBIARON');
+    assert.equal(rWeb409.body.error.details.totalActual, 103);
+    assert.equal(await PedidoDomicilio.count({ where: { sucursalId: sucursal.id } }), pedidosAntes409);
+
+    // 7. Pedido DELIVERY web con totalEsperado correcto (Q103) + repetición idempotente tras cambiar recargo
+    const claveIdempWeb = crypto.randomUUID();
+    const payloadWebOk = {
+      idempotencyKey: claveIdempWeb,
+      codigoSucursal: sucursal.codigo,
+      tipoEntrega: 'DELIVERY',
+      zonaEntregaId: zonaActiva.id,
+      direccion: '7a Avenida 10-10 Zona 10',
+      metodoPagoEsperado: MetodoPago.EFECTIVO,
+      totalEsperado: 103,
+      formIniciadoEn: Date.now() - 10_000,
+      empresaWeb: '',
+      cliente: { nombre: 'Cliente Delivery Web Recargo', telefono: '5588-1002', nit: 'CF' },
+      items: [{ platilloId: platillo.id, cantidad: 1 }],
+    };
+    const rWebOk = await api('POST', '/public/pedidos', null, payloadWebOk);
+    assert.equal(rWebOk.status, 201);
+    assert.equal(rWebOk.body.data.subtotalPlatillos, 88);
+    assert.equal(rWebOk.body.data.total, 103);
+
+    // 8. Pedido DELIVERY desde POS (PREPAGADO) con caja abierta -> aplica recargo 1 sola vez en pedido y venta
+    const cajaF5 = await CajaService.abrirCaja(admin.actor, { montoInicial: 200 }, CLIENT_META);
+    const rPos409 = await api('POST', '/domicilios/pedidos', cajero.jwt, {
+      idempotencyKey: crypto.randomUUID(),
+      zonaEntregaId: zonaActiva.id,
+      modalidadPago: ModalidadPagoDomicilio.PREPAGADO,
+      metodoPago: MetodoPago.EFECTIVO,
+      montoRecibido: 100,
+      totalEsperado: 95,
+      cliente: { nombre: 'Cliente POS 409', telefono: '5588-2001', nit: 'CF' },
+      direccionNueva: { direccion: '8a Avenida 2-30 Zona 10' },
+      items: [{ platilloId: platillo.id, cantidad: 1 }],
+    });
+    assert.equal(rPos409.status, 409);
+    assert.equal(rPos409.body.error.code, 'PRECIOS_CAMBIARON');
+    assert.equal(rPos409.body.error.details.totalActual, 103);
+
+    const rPosOk = await api('POST', '/domicilios/pedidos', cajero.jwt, {
+      idempotencyKey: crypto.randomUUID(),
+      zonaEntregaId: zonaActiva.id,
+      modalidadPago: ModalidadPagoDomicilio.PREPAGADO,
+      metodoPago: MetodoPago.EFECTIVO,
+      montoRecibido: 110,
+      totalEsperado: 103,
+      cliente: { nombre: 'Cliente POS Recargo', telefono: '5588-2002', nit: 'CF' },
+      direccionNueva: { direccion: '9a Avenida 3-40 Zona 10' },
+      items: [{ platilloId: platillo.id, cantidad: 1 }],
+    });
+    assert.equal(rPosOk.status, 201);
+    assert.equal(rPosOk.body.data.pedido.subtotalPlatillos, 88);
+    assert.equal(rPosOk.body.data.pedido.total, 103);
+    assert.equal(rPosOk.body.data.pedido.detalles[0].precioBaseUnitario, 80);
+    assert.equal(rPosOk.body.data.pedido.detalles[0].recargoUnitario, 8);
+    assert.equal(rPosOk.body.data.pedido.detalles[0].precioUnitario, 88);
+    const ventaPosDom = await Venta.findByPk(rPosOk.body.data.pedido.ventaId);
+    assert.equal(Number(ventaPosDom.total), 103, 'CheckoutService NO debe aplicar recargo por segunda vez');
+
+    // Venta MOSTRADOR sigue a precio base Q80 (sin recargo)
+    const ventaMostr = await CheckoutService.confirmarVenta(
+      cajero.actor,
+      {
+        idempotencyKey: crypto.randomUUID(),
+        tipoServicio: TipoServicio.MOSTRADOR,
+        metodoPago: MetodoPago.EFECTIVO,
+        montoRecibido: 100,
+        items: [{ platilloId: platillo.id, cantidad: 1 }],
+      },
+      CLIENT_META,
+    );
+    assert.equal(Number(ventaMostr.venta.total), 80);
+
+    // 9. Reporte de domicilios reporta recargoDomicilioTotal = Q8.00 del pedido PREPAGADO cobrado
+    const rRepDom = await api('GET', '/reportes/domicilios', admin.jwt);
+    assert.equal(rRepDom.status, 200);
+    assert.ok(rRepDom.body.data.kpis.recargoDomicilioTotal >= 8);
+
+    // 10. Desactivar recargo y verificar que repetir claveIdempWeb sigue devolviendo el pedido original (Q103) sin 409
+    const rDesactivar = await api('PUT', '/domicilios/recargo', admin.jwt, {
+      activo: false,
+      tipo: 'PORCENTAJE',
+      valor: 0,
+      redondeoA: 0,
+      aplicaAMenusEspeciales: true,
+    });
+    assert.equal(rDesactivar.status, 200);
+
+    const rWebIdempDespues = await api('POST', '/public/pedidos', null, payloadWebOk);
+    assert.equal(rWebIdempDespues.status, 201);
+    assert.equal(rWebIdempDespues.body.data.numeroPedido, rWebOk.body.data.numeroPedido);
+    assert.equal(rWebIdempDespues.body.data.total, 103);
+
+    // Cerrar caja limpiamente
+    const cajaF5Final = await CajaService.obtenerCajaActual(sucursal.id, false);
+    assert.equal(cajaF5Final.id, cajaF5.id);
+    const cierreF5 = await CajaService.cerrarCaja(
+      admin.actor,
+      { montoContadoEfectivo: cajaF5Final.montoEsperadoEfectivo, vouchers: [] },
+      CLIENT_META,
+    );
+    assert.equal(cierreF5.diferencia, 0);
   });
 });

@@ -43,6 +43,58 @@ function hashCortoSinPii(valor) {
 }
 
 /**
+ * Deriva una llave determinista de 64 bits con signo (compatible con `pg_advisory_xact_lock(bigint)`)
+ * usando los primeros 8 bytes del SHA-256 sobre un espacio de nombres específico por ámbito.
+ * @param {'global' | 'tel' | 'dir'} ambito
+ * @param {number} sucursalId
+ * @param {string} [valor='']
+ * @returns {string} Entero de 64 bits en formato decimal para cast seguro a `bigint`
+ */
+function claveAdvisoryLockPublico(ambito, sucursalId, valor = '') {
+  const digest = createHash('sha256')
+    .update(`public_orders_guard:v1:${ambito}:${Number(sucursalId)}:${String(valor)}`)
+    .digest();
+  return digest.readBigInt64BE(0).toString();
+}
+
+/**
+ * Adquiere bloqueos transaccionales `pg_advisory_xact_lock` en orden fijo y determinista:
+ *   1) global por sucursal (`sucursalId`)
+ *   2) teléfono normalizado (`sucursalId + telefonoNorm`)
+ *   3) dirección normalizada (`sucursalId + direccionNorm`, solo en `DELIVERY`)
+ *
+ * El orden estricto impide deadlocks ante peticiones concurrentes cruzadas (telA/dirB vs telB/dirA),
+ * y al ser transaccionales PostgreSQL libera todos los bloqueos automáticamente al confirmar o revertir.
+ */
+async function adquirirBloqueosLimitesPublicos({
+  tx,
+  sucursalId,
+  telefonoNorm,
+  tipoEntrega,
+  direccionRaw,
+}) {
+  if (!tx) {
+    throw new Error('adquirirBloqueosLimitesPublicos requiere una transacción activa');
+  }
+  const direccionNorm = tipoEntrega === 'DELIVERY' ? normalizarDireccion(direccionRaw) : null;
+  const llaves = [
+    claveAdvisoryLockPublico('global', sucursalId),
+    claveAdvisoryLockPublico('tel', sucursalId, telefonoNorm),
+  ];
+  if (tipoEntrega === 'DELIVERY' && direccionNorm) {
+    llaves.push(claveAdvisoryLockPublico('dir', sucursalId, direccionNorm));
+  }
+
+  for (const llave of llaves) {
+    await sequelize.query('SELECT pg_advisory_xact_lock(CAST(:llave AS bigint))', {
+      replacements: { llave },
+      type: QueryTypes.SELECT,
+      transaction: tx,
+    });
+  }
+}
+
+/**
  * Registra un rechazo anti-abuso únicamente en logs estructurados (Pino nivel warn, sin PII)
  * y actualiza el contador en memoria. NUNCA escribe en `auditoria_logs` (tabla inmutable).
  */
@@ -165,9 +217,22 @@ async function validarLimitesDbPedidoPublico({
   tipoEntrega,
   direccionRaw,
   clientMeta = {},
+  bloqueosYaAdquiridos = false,
 }) {
   const ip = clientMeta?.ipAddress ?? null;
   const direccionNorm = tipoEntrega === 'DELIVERY' ? normalizarDireccion(direccionRaw) : null;
+
+  // Serializar conteo + inserción dentro de la transacción de creación (evita condición de carrera)
+  if (!bloqueosYaAdquiridos) {
+    await adquirirBloqueosLimitesPublicos({
+      tx,
+      sucursalId,
+      telefonoNorm,
+      tipoEntrega,
+      direccionRaw,
+    });
+  }
+
   const ahora = new Date();
   const ventanaDesde = new Date(
     ahora.getTime() - env.PUBLIC_ORDERS_VENTANA_PENDIENTES_MIN * 60 * 1000,
@@ -325,6 +390,8 @@ module.exports = {
   MENSAJE_RECHAZO_CAPTCHA,
   normalizarDireccion,
   hashCortoSinPii,
+  claveAdvisoryLockPublico,
+  adquirirBloqueosLimitesPublicos,
   registrarRechazoAntiAbuso,
   obtenerMetricasRechazosPublicos,
   reiniciarMetricasRechazosPublicos,

@@ -78,7 +78,9 @@ function coincideObjetivo(entry: PersistedCartItem, keyOrPlatilloId: string | nu
 function derivarItems(
   rawItems: PersistedCartItem[],
   catalogoMap: Record<number, PlatilloModel>,
+  tipoServicio: TipoServicio = 'MOSTRADOR',
 ): CartItemModel[] {
+  const usarPrecioDomicilio = tipoServicio === 'DELIVERY';
   const resultado: CartItemModel[] = [];
   for (const entry of rawItems) {
     const platillo = catalogoMap[entry.platilloId];
@@ -93,6 +95,7 @@ function derivarItems(
       precioUnitarioEfectivo: calcularPrecioUnitarioPersonalizado(platillo, {
         tipoPapas: entry.tipoPapas,
         esBebidaCombo: entry.esBebidaCombo,
+        usarPrecioDomicilio,
       }),
     });
   }
@@ -184,7 +187,7 @@ export const useCartStore = create<CartState>()(
           return {
             catalogoMap: nextCatalogo,
             rawItems: nextRawItems,
-            items: derivarItems(nextRawItems, nextCatalogo),
+            items: derivarItems(nextRawItems, nextCatalogo, state.tipoServicio),
           };
         });
       },
@@ -223,7 +226,7 @@ export const useCartStore = create<CartState>()(
           return {
             catalogoMap: nextCatalogo,
             rawItems: nextRawItems,
-            items: derivarItems(nextRawItems, nextCatalogo),
+            items: derivarItems(nextRawItems, nextCatalogo, state.tipoServicio),
           };
         });
 
@@ -259,7 +262,7 @@ export const useCartStore = create<CartState>()(
 
           return {
             rawItems: nextRawItems,
-            items: derivarItems(nextRawItems, state.catalogoMap),
+            items: derivarItems(nextRawItems, state.catalogoMap, state.tipoServicio),
           };
         });
       },
@@ -271,7 +274,7 @@ export const useCartStore = create<CartState>()(
           );
           return {
             rawItems: nextRawItems,
-            items: derivarItems(nextRawItems, state.catalogoMap),
+            items: derivarItems(nextRawItems, state.catalogoMap, state.tipoServicio),
           };
         });
       },
@@ -281,7 +284,7 @@ export const useCartStore = create<CartState>()(
           const nextRawItems = state.rawItems.filter((i) => !coincideObjetivo(i, keyOrPlatilloId));
           return {
             rawItems: nextRawItems,
-            items: derivarItems(nextRawItems, state.catalogoMap),
+            items: derivarItems(nextRawItems, state.catalogoMap, state.tipoServicio),
           };
         });
       },
@@ -290,6 +293,7 @@ export const useCartStore = create<CartState>()(
         set((state) => ({
           tipoServicio,
           mesaId: tipoServicio === 'MESA' ? state.mesaId : null,
+          items: derivarItems(state.rawItems, state.catalogoMap, tipoServicio),
         })),
 
       setMesaId: (mesaId) => set({ mesaId }),
@@ -351,7 +355,7 @@ export const useCartStore = create<CartState>()(
           tipoServicio,
           mesaId,
           nombreTurno,
-          items: derivarItems(rawItems, currentState.catalogoMap),
+          items: derivarItems(rawItems, currentState.catalogoMap, tipoServicio),
         };
       },
     },

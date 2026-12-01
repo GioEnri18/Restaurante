@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { env } from '../../config/env';
 import { EstadoPedidoDomicilio, TipoEntregaPedido, TipoPapas } from '../../models';
+import { ApiError } from '../../services/httpClient';
 import {
   MenuPublicoModel,
   PedidoPublicoSeguimientoModel,
@@ -36,6 +37,7 @@ import {
   construirLineKey,
   debeAbrirPersonalizacion,
   etiquetaTipoPapas,
+  obtenerPrecioCatalogoMostrar,
   parsearNotasPersonalizacion,
 } from '../../utils/personalizacionPlatillo';
 import { Alert } from '../components/common/Alert';
@@ -200,8 +202,8 @@ const SeguimientoPedidoView: React.FC<{
                         ? 'Este pedido fue cancelado'
                         : 'No pudimos completar la entrega'}
                     </p>
-                    {pedido.motivoCierre && (
-                      <p className="mt-1 text-xs text-rose-800">{pedido.motivoCierre}</p>
+                    {pedido.mensajeCierre && (
+                      <p className="mt-1 text-xs text-rose-800">{pedido.mensajeCierre}</p>
                     )}
                   </div>
                 </div>
@@ -459,6 +461,31 @@ const MenuPublicoOrdenView: React.FC<{
     return map;
   }, [carrito]);
 
+  const usarPrecioDomicilio = tipoEntrega === 'DELIVERY';
+
+  // Sincronizar precios del carrito cuando cambia tipoEntrega (LLEVAR vs DELIVERY) o se refresca el menú
+  useEffect(() => {
+    setCarrito((prev) => {
+      if (prev.length === 0) return prev;
+      const mapaMenu = new Map((menu?.platillos ?? []).map((p) => [p.id, p]));
+      let cambio = false;
+      const siguiente = prev.map((item) => {
+        const platilloActual = mapaMenu.get(item.platillo.id) ?? item.platillo;
+        const nuevoPrecio = calcularPrecioUnitarioPersonalizado(platilloActual, {
+          tipoPapas: item.tipoPapas,
+          esBebidaCombo: item.esBebidaCombo,
+          usarPrecioDomicilio,
+        });
+        if (platilloActual !== item.platillo || nuevoPrecio !== item.precioUnitarioEfectivo) {
+          cambio = true;
+          return { ...item, platillo: platilloActual, precioUnitarioEfectivo: nuevoPrecio };
+        }
+        return item;
+      });
+      return cambio ? siguiente : prev;
+    });
+  }, [usarPrecioDomicilio, menu]);
+
   const agregarPersonalizadoAlCarrito = (
     platillo: PlatilloPublicoModel,
     opciones?: {
@@ -476,6 +503,7 @@ const MenuPublicoOrdenView: React.FC<{
     const precioUnitarioEfectivo = calcularPrecioUnitarioPersonalizado(platillo, {
       tipoPapas,
       esBebidaCombo,
+      usarPrecioDomicilio,
     });
 
     setErrorForm(null);
@@ -632,6 +660,7 @@ const MenuPublicoOrdenView: React.FC<{
           metodoPagoEsperado === 'EFECTIVO' && montoConQuePaga.trim()
             ? Number(montoConQuePaga)
             : null,
+        totalEsperado: totalGeneral,
         observaciones: observaciones.trim() || null,
         empresaWeb: honeypot,
         formIniciadoEn: formIniciadoEnRef.current,
@@ -655,7 +684,25 @@ const MenuPublicoOrdenView: React.FC<{
       setCaptchaResetKey((k) => k + 1);
       onPedidoCreado(creado);
     } catch (err) {
-      setErrorForm(err instanceof Error ? err.message : 'No se pudo enviar tu pedido');
+      if (err instanceof ApiError && err.code === 'PRECIOS_CAMBIARON') {
+        const det = err.details as { totalActual?: number } | undefined;
+        const nuevoTotalTxt =
+          typeof det?.totalActual === 'number'
+            ? ` Nuevo total vigente: ${formatCurrency(det.totalActual)}.`
+            : '';
+        idempotencyRef.current = generarUuid();
+        setErrorForm(
+          `Los precios se actualizaron antes de confirmar tu pedido.${nuevoTotalTxt} Actualizamos el menú; revisa el total y vuelve a enviar.`,
+        );
+        try {
+          const menuFresco = await publicPedidosService.obtenerMenu({ sucursal: codigoSucursal });
+          setMenu(menuFresco);
+        } catch {
+          // Si falla la recarga silenciosa, se mantiene el aviso con el nuevo total
+        }
+      } else {
+        setErrorForm(err instanceof Error ? err.message : 'No se pudo enviar tu pedido');
+      }
       if (env.TURNSTILE_SITE_KEY) {
         setCaptchaResetKey((k) => k + 1);
       }
@@ -848,9 +895,18 @@ const MenuPublicoOrdenView: React.FC<{
                               </p>
                               <h3 className="text-base font-extrabold text-slate-900">{p.nombre}</h3>
                             </div>
-                            <span className="shrink-0 text-base font-black text-brand-700">
-                              {formatCurrency(p.precioVenta)}
-                            </span>
+                            <div className="shrink-0 text-right">
+                              <span className="text-base font-black text-brand-700">
+                                {formatCurrency(obtenerPrecioCatalogoMostrar(p, usarPrecioDomicilio))}
+                              </span>
+                              {usarPrecioDomicilio &&
+                                typeof p.precioDomicilio === 'number' &&
+                                p.precioDomicilio > p.precioVenta && (
+                                  <p className="text-[10px] font-bold text-slate-500">
+                                    Tarifa domicilio
+                                  </p>
+                                )}
+                            </div>
                           </div>
                           {p.descripcion && (
                             <p className="mt-1 line-clamp-2 text-xs text-slate-600">
@@ -1224,6 +1280,7 @@ const MenuPublicoOrdenView: React.FC<{
       <PersonalizarPlatilloModal
         platillo={platilloPersonalizar}
         catalogo={menu?.platillos ?? []}
+        usarPrecioDomicilio={usarPrecioDomicilio}
         onClose={() => setPlatilloPersonalizar(null)}
         onConfirm={handleConfirmarPersonalizacion}
       />

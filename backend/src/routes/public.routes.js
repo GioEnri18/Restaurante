@@ -52,6 +52,7 @@ const menuPublicoQuerySchema = z.object({
   sucursal: z.string().trim().max(30).optional(),
   search: textoBusqueda(80).optional(),
   categoriaId: enteroPositivoStr.optional(),
+  tipoEntrega: z.enum(['DELIVERY', 'LLEVAR']).optional(),
 });
 
 const crearPedidoPublicoSchema = z
@@ -64,6 +65,7 @@ const crearPedidoPublicoSchema = z
     referencia: z.string().trim().max(250).optional().nullable(),
     metodoPagoEsperado: z.enum([MetodoPago.EFECTIVO, MetodoPago.TARJETA]).default(MetodoPago.EFECTIVO),
     montoConQuePaga: z.number().min(0).max(50000).optional().nullable(),
+    totalEsperado: z.number().min(0).max(500000).optional().nullable(),
     observaciones: z.string().trim().max(300).optional().nullable(),
     // Campos anti-abuso del portal público (honeypot oculto, tiempo mínimo y token captcha)
     empresaWeb: z.string().max(200).optional().nullable(),

@@ -8,7 +8,7 @@ caja AS (
          cs.total_ventas_efectivo AS acumulado,
          (SELECT COALESCE(sum(monto),0) FROM caja_movimientos m
            WHERE m.caja_sesion_id = cs.id AND m.tipo='INGRESO_VENTA' AND m.metodo_pago='EFECTIVO') AS por_movimientos,
-         (SELECT COALESCE(sum(total),0) FROM ventas x WHERE x.caja_sesion_id = cs.id AND x.metodo_pago='EFECTIVO') AS por_ventas,
+         (SELECT COALESCE(sum(total),0) FROM ventas x WHERE x.caja_sesion_id = cs.id AND x.metodo_pago='EFECTIVO' AND x.estado <> 'PENDIENTE_COBRO') AS por_ventas,
          cs.total_egresos AS egresos,
          (SELECT COALESCE(sum(monto),0) FROM caja_movimientos m
            WHERE m.caja_sesion_id = cs.id AND m.tipo IN ('EGRESO_ANULACION','EGRESO_MANUAL')) AS egresos_mov
@@ -40,11 +40,13 @@ SELECT 'Caja: egresos acumulados = movimientos de egreso',
        CASE WHEN egresos = egresos_mov THEN 'OK' ELSE 'FALLA' END,
        format('acumulado Q%s | movimientos Q%s', egresos, egresos_mov) FROM caja
 UNION ALL
-SELECT 'Cada factura anulada tiene exactamente un egreso',
-       CASE WHEN bool_and(n = 1) THEN 'OK' ELSE 'FALLA' END,
+SELECT 'Cada factura anulada tiene el egreso correcto (1 si cobrada, 0 si pendiente sin caja)',
+       CASE WHEN bool_and((cobrada AND n = 1) OR (NOT cobrada AND n = 0)) THEN 'OK' ELSE 'FALLA' END,
        format('%s anuladas', count(*))
-FROM (SELECT fa.id, (SELECT count(*) FROM caja_movimientos m WHERE m.venta_id = fa.venta_id AND m.tipo='EGRESO_ANULACION') n
-      FROM facturas fa WHERE fa.estado = 'ANULADA') x
+FROM (SELECT fa.id,
+             (v.caja_sesion_id IS NOT NULL) AS cobrada,
+             (SELECT count(*) FROM caja_movimientos m WHERE m.venta_id = fa.venta_id AND m.tipo='EGRESO_ANULACION') n
+      FROM facturas fa JOIN ventas v ON v.id = fa.venta_id WHERE fa.estado = 'ANULADA') x
 UNION ALL
 SELECT 'Sin stock negativo',
        CASE WHEN count(*) FILTER (WHERE stock_actual_oz < 0) = 0 THEN 'OK' ELSE 'FALLA' END,
@@ -84,4 +86,22 @@ SELECT 'Caja: apertura y cierre autorizados por un supervisor distinto del cajer
          (SELECT username FROM usuarios WHERE id = cs.usuario_autoriza_apertura_id),
          (SELECT username FROM usuarios WHERE id = cs.usuario_cierre_id),
          (SELECT username FROM usuarios WHERE id = cs.usuario_autoriza_cierre_id), cs.diferencia)
-FROM caja_sesiones cs WHERE cs.id = (SELECT max(id) FROM caja_sesiones);
+FROM caja_sesiones cs WHERE cs.id = (SELECT max(id) FROM caja_sesiones)
+UNION ALL
+SELECT 'Ninguna venta COMPLETADA sin fecha de cobro (cobrado_en)',
+       CASE WHEN count(*) FILTER (WHERE estado = 'COMPLETADA' AND cobrado_en IS NULL) = 0 THEN 'OK' ELSE 'FALLA' END,
+       format('%s ventas COMPLETADA sin cobrado_en', count(*) FILTER (WHERE estado = 'COMPLETADA' AND cobrado_en IS NULL))
+FROM ventas
+UNION ALL
+SELECT 'Ninguna venta PENDIENTE_COBRO con movimiento INGRESO_VENTA en caja',
+       CASE WHEN count(*) = 0 THEN 'OK' ELSE 'FALLA' END,
+       format('%s movimientos INGRESO_VENTA indebidos en PENDIENTE_COBRO', count(*))
+FROM ventas ve
+JOIN caja_movimientos m ON m.venta_id = ve.id AND m.tipo = 'INGRESO_VENTA'
+WHERE ve.estado = 'PENDIENTE_COBRO'
+UNION ALL
+SELECT 'Ninguna venta cobrada sin caja_sesion_id',
+       CASE WHEN count(*) FILTER (WHERE estado NOT IN ('PENDIENTE_COBRO', 'ANULADA') AND caja_sesion_id IS NULL) = 0 THEN 'OK' ELSE 'FALLA' END,
+       format('%s ventas sin caja_sesion_id fuera de PENDIENTE_COBRO/ANULADA',
+         count(*) FILTER (WHERE estado NOT IN ('PENDIENTE_COBRO', 'ANULADA') AND caja_sesion_id IS NULL))
+FROM ventas;

@@ -47,6 +47,7 @@ import { DOMICILIOS_UPDATED_EVENT } from '../components/domicilios/DomiciliosBel
 import { LiquidarPedidoModal } from '../components/domicilios/LiquidarPedidoModal';
 import { MotoristasPanel } from '../components/domicilios/MotoristasPanel';
 import { ProgresoPedido } from '../components/domicilios/ProgresoPedido';
+import { RecargoDomicilioPanel } from '../components/domicilios/RecargoDomicilioPanel';
 import { ZonasEntregaPanel } from '../components/domicilios/ZonasEntregaPanel';
 import { PrintTicketsModal } from '../components/print/PrintTicketsModal';
 
@@ -105,7 +106,7 @@ export const DomiciliosPage: React.FC = () => {
 
   const tabParam = searchParams.get('tab');
   const tab = (puedeVerMotoristas && tabParam === 'motoristas') ||
-    (canConfigurar && (tabParam === 'zonas' || tabParam === 'clientes')) ? tabParam : 'pedidos';
+    (canConfigurar && (tabParam === 'zonas' || tabParam === 'clientes' || tabParam === 'recargo')) ? tabParam : 'pedidos';
   const [estadoFiltro, setEstadoFiltro] = useState<EstadoPedidoDomicilio | ''>('');
   const [modalidadFiltro, setModalidadFiltro] = useState<ModalidadPagoDomicilio | ''>('');
   const [tipoEntregaFiltro, setTipoEntregaFiltro] = useState<TipoEntregaPedido | ''>('');
@@ -435,6 +436,15 @@ export const DomiciliosPage: React.FC = () => {
               </button>}
               {canConfigurar && <button
                 type="button"
+                onClick={() => setSearchParams({ tab: 'recargo' })}
+                className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
+                  tab === 'recargo' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                Precios a domicilio
+              </button>}
+              {canConfigurar && <button
+                type="button"
                 onClick={() => setSearchParams({ tab: 'clientes' })}
                 className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
                   tab === 'clientes' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
@@ -485,6 +495,8 @@ export const DomiciliosPage: React.FC = () => {
 
       {tab === 'zonas' && canConfigurar ? (
         <ZonasEntregaPanel onZonasActualizadas={() => void cargarCatalogos()} />
+      ) : tab === 'recargo' && canConfigurar ? (
+        <RecargoDomicilioPanel />
       ) : tab === 'clientes' && canConfigurar ? (
         <ClientesWebPanel />
       ) : tab === 'motoristas' && puedeVerMotoristas ? (

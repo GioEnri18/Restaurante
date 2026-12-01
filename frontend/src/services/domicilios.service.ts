@@ -9,8 +9,11 @@ import {
   ModalidadPagoDomicilio,
   PaginationMeta,
   PedidoDomicilioModel,
+  RecargoDomicilioConfigModel,
+  RecargoDomicilioPreviewItemModel,
   TicketImprimibleModel,
   TipoPapas,
+  TipoRecargoDomicilio,
   ZonaEntregaModel,
 } from '../models';
 import { buildQueryString, httpClient } from './httpClient';
@@ -48,6 +51,7 @@ export interface CrearPedidoDomicilioPayload {
     esPrincipal?: boolean;
   };
   observaciones?: string | null;
+  totalEsperado?: number | null;
   cortesiaMotivo?: string | null;
   autorizacionCortesia?: { identifier: string; password: string };
   items: Array<{
@@ -343,5 +347,50 @@ export const domiciliosService = {
       diferenciaLiquidacion: Number(data.diferenciaLiquidacion ?? 0),
       ticket: data.ticket ? ventasAdapter.fromConfirmarVentaJson(data.ticket) : undefined,
     };
+  },
+
+  async obtenerRecargo(signal?: AbortSignal): Promise<RecargoDomicilioConfigModel> {
+    const res = await httpClient.get<RecargoDomicilioConfigModel>('/domicilios/recargo', { signal });
+    return res.data;
+  },
+
+  async actualizarRecargo(payload: {
+    activo: boolean;
+    tipo: TipoRecargoDomicilio;
+    valor: number;
+    redondeoA: number;
+    aplicaAMenusEspeciales: boolean;
+  }): Promise<RecargoDomicilioConfigModel> {
+    const res = await httpClient.put<RecargoDomicilioConfigModel>('/domicilios/recargo', payload);
+    return res.data;
+  },
+
+  async previsualizarRecargo(payload: {
+    activo: boolean;
+    tipo: TipoRecargoDomicilio;
+    valor: number;
+    redondeoA: number;
+    aplicaAMenusEspeciales: boolean;
+  }): Promise<{
+    config: {
+      activo: boolean;
+      tipo: TipoRecargoDomicilio;
+      valor: number;
+      redondeoA: number;
+      aplicaAMenusEspeciales: boolean;
+    };
+    ejemplos: RecargoDomicilioPreviewItemModel[];
+  }> {
+    const res = await httpClient.post<{
+      config: {
+        activo: boolean;
+        tipo: TipoRecargoDomicilio;
+        valor: number;
+        redondeoA: number;
+        aplicaAMenusEspeciales: boolean;
+      };
+      ejemplos: RecargoDomicilioPreviewItemModel[];
+    }>('/domicilios/recargo/previsualizar', payload);
+    return res.data;
   },
 };

@@ -61,7 +61,10 @@ describe('Adaptadores de dominio (domiciliosAdapter y reportesAdapter)', () => {
         ingredientesEnNegativoCount: '2',
         deficitTotalInventarioOz: '24',
         deficitTotalInventarioLb: '1.5',
+        pendientesCobroCantidad: '3',
+        pendientesCobroMonto: '245.50',
       },
+      porCobrar: { cantidad: '3', monto: '245.50' },
       porMetodoPago: { EFECTIVO: { cantidad: '10', total: '1200' } },
       porTipoServicio: { MOSTRADOR: { cantidad: '12', total: '1500.50' } },
     });
@@ -71,6 +74,9 @@ describe('Adaptadores de dominio (domiciliosAdapter y reportesAdapter)', () => {
     expect(resumen.kpis.ingredientesEnNegativoCount).toBe(2);
     expect(resumen.kpis.deficitTotalInventarioOz).toBe(24);
     expect(resumen.kpis.deficitTotalInventarioLb).toBe(1.5);
+    expect(resumen.kpis.pendientesCobroCantidad).toBe(3);
+    expect(resumen.kpis.pendientesCobroMonto).toBe(245.5);
+    expect(resumen.porCobrar).toEqual({ cantidad: 3, monto: 245.5 });
     expect(resumen.porMetodoPago.EFECTIVO).toEqual({ cantidad: 10, total: 1200 });
   });
 });

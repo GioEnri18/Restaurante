@@ -24,6 +24,14 @@ interface RawReporteKpisJson {
   utilidadBruta?: number | string;
   margenBrutoPct?: number | string;
   ticketPromedio?: number | string;
+  pendientesCobroCantidad?: number | string;
+  pendientesCobroMonto?: number | string;
+}
+
+/** Indicador informativo de facturas pendientes de cobro (domicilios contra entrega). */
+interface RawPorCobrarJson {
+  cantidad?: number | string;
+  monto?: number | string;
 }
 
 /** Agregado individual por método de pago o tipo de servicio. */
@@ -36,6 +44,7 @@ interface RawAgregadoItemJson {
 interface RawReporteResumenJson {
   periodo?: RawPeriodoJson | null;
   kpis?: RawReporteKpisJson | null;
+  porCobrar?: RawPorCobrarJson | null;
   porMetodoPago?: unknown;
   porTipoServicio?: unknown;
 }
@@ -116,6 +125,12 @@ export const reportesAdapter = {
         utilidadBruta: Number(k.utilidadBruta ?? 0),
         margenBrutoPct: Number(k.margenBrutoPct ?? 0),
         ticketPromedio: Number(k.ticketPromedio ?? 0),
+        pendientesCobroCantidad: Number(k.pendientesCobroCantidad ?? data.porCobrar?.cantidad ?? 0),
+        pendientesCobroMonto: Number(k.pendientesCobroMonto ?? data.porCobrar?.monto ?? 0),
+      },
+      porCobrar: {
+        cantidad: Number(data.porCobrar?.cantidad ?? k.pendientesCobroCantidad ?? 0),
+        monto: Number(data.porCobrar?.monto ?? k.pendientesCobroMonto ?? 0),
       },
       porMetodoPago: asAgregadoRecord(data.porMetodoPago),
       porTipoServicio: asAgregadoRecord(data.porTipoServicio),

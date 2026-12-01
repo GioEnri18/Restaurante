@@ -116,6 +116,18 @@
       "key": "repartidorId",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "trackingToken",
+      "value": "",
+      "type": "string",
+      "description": "Token público de seguimiento devuelto al crear un pedido web"
+    },
+    {
+      "key": "codigoSucursal",
+      "value": "SUC-01",
+      "type": "string",
+      "description": "Código de sucursal para el portal público"
     }
   ],
   "item": [
@@ -5139,7 +5151,7 @@
                 "pedidos"
               ]
             },
-            "description": "Crea un pedido `CONTRA_ENTREGA` (sin cobro aún, genera comanda de cocina y valida stock en solo lectura). Requiere `idempotencyKey` UUID. Permiso: `domicilios:crear`."
+            "description": "Crea un pedido `CONTRA_ENTREGA` (sin cobro aún, genera comanda de cocina y valida stock en solo lectura). Acepta `totalEsperado` opcional (fuera de la huella de idempotencia): si el total recalculado por el servidor con recargo a domicilio difiere en más de Q0.01, responde `409 PRECIOS_CAMBIARON`. Requiere `idempotencyKey` UUID. Permiso: `domicilios:crear`."
           },
           "response": []
         },
@@ -5213,7 +5225,7 @@
                 "pedidos"
               ]
             },
-            "description": "Crea un pedido `PREPAGADO` cobrando de inmediato en una sola transacción (venta + factura + comanda + caja + descuento de inventario). Permiso: `domicilios:crear`."
+            "description": "Crea un pedido `PREPAGADO` cobrando de inmediato en una sola transacción (venta + factura + comanda + caja + descuento de inventario). Acepta `totalEsperado` opcional (fuera de la huella de idempotencia; responde `409 PRECIOS_CAMBIARON` si cambió el precio). Permiso: `domicilios:crear`."
           },
           "response": []
         },
@@ -5506,7 +5518,7 @@
                 "estado"
               ]
             },
-            "description": "Ejecuta una transición válida con bloqueo optimista (`estadoAnterior`). Sincroniza `comandas.estado_cocina`, genera merma automática si aplica y exige `autorizacionSupervisor` cuando se cancela/falla un pedido `PREPAGADO`. Permiso: `domicilios:actualizar_estado` o `domicilios:cancelar`."
+            "description": "Ejecuta una transición válida. En pedidos `CONTRA_ENTREGA`, avanzar a `EN_PREPARACION` o `EN_RUTA` factura en `PENDIENTE_COBRO` sin exigir caja abierta (`caja_sesion_id = NULL`), y cancelar/fallar esa factura pendiente tampoco exige caja abierta. Sincroniza `comandas.estado_cocina`, genera merma automática si aplica y exige `autorizacionSupervisor` cuando se cancela/falla un pedido `PREPAGADO`. Permiso: `domicilios:actualizar_estado` o `domicilios:cancelar`."
           },
           "response": []
         },
@@ -5577,7 +5589,7 @@
                 "liquidar"
               ]
             },
-            "description": "Liquida un pedido `CONTRA_ENTREGA` en estado `ENTREGADO` con la caja abierta actual. Registra venta + factura + inventario + movimiento de diferencia de repartidor si lo entregado difiere del total. Permiso: `domicilios:liquidar`."
+            "description": "Liquida un pedido `CONTRA_ENTREGA` en estado `ENTREGADO` con la caja abierta actual. Completa la venta pendiente asignando `caja_sesion_id`, `cobrado_en` y `cobrado_por_id` (preservando `usuario_id` original) y registra movimiento de diferencia del repartidor si aplica. Permiso: `domicilios:liquidar`."
           },
           "response": []
         },
@@ -5651,7 +5663,371 @@
                 }
               ]
             },
-            "description": "KPIs de Servicio a Domicilio: totales, tiempo promedio de entrega, ingresos por envío, desglose por zona, por repartidor y tasa de cancelación/fallidos. Permiso: `reportes:ver`."
+            "description": "KPIs de Servicio a Domicilio: totales, tiempo promedio de entrega, ingresos por envío, `recargoDomicilioTotal`, desglose por zona, por repartidor y tasa de cancelación/fallidos. Permiso: `reportes:ver`."
+          },
+          "response": []
+        },
+        {
+          "name": "GET Obtener Recargo a Domicilio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const maxMs = Number(pm.environment.get(\"maxResponseTimeMs\") || 2000);",
+                  "pm.test(\"Status HTTP es 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Tiempo de respuesta aceptable (< \" + maxMs + \" ms)\", function () { pm.expect(pm.response.responseTime).to.be.below(maxMs); });",
+                  "pm.test(\"Estructura { ok: true, data } válida\", function () {",
+                  "    pm.response.to.be.json;",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.ok).to.eql(true);",
+                  "    pm.expect(json.data).to.have.property(\"activo\");",
+                  "    pm.expect(json.data).to.have.property(\"tipo\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Requested-With",
+                "value": "XMLHttpRequest",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/domicilios/recargo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "domicilios",
+                "recargo"
+              ]
+            },
+            "description": "Obtiene la configuración de recargo de precios para pedidos `DELIVERY` de la sucursal activa (`recargos_domicilio`). Permiso: `domicilios:ver`, `domicilios:crear` o `domicilios:configurar`."
+          },
+          "response": []
+        },
+        {
+          "name": "PUT Actualizar Recargo a Domicilio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const maxMs = Number(pm.environment.get(\"maxResponseTimeMs\") || 2000);",
+                  "pm.test(\"Status HTTP es 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Tiempo de respuesta aceptable (< \" + maxMs + \" ms)\", function () { pm.expect(pm.response.responseTime).to.be.below(maxMs); });",
+                  "pm.test(\"Estructura { ok: true, data } válida\", function () {",
+                  "    pm.response.to.be.json;",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.ok).to.eql(true);",
+                  "    pm.expect(json.data).to.have.property(\"tipo\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Requested-With",
+                "value": "XMLHttpRequest",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"activo\": true,\n  \"tipo\": \"PORCENTAJE\",\n  \"valor\": 10,\n  \"redondeo\": \"Q0_50\",\n  \"aplicaMenusEspeciales\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/domicilios/recargo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "domicilios",
+                "recargo"
+              ]
+            },
+            "description": "Actualiza la configuración de recargo a domicilio de la sucursal (`tipo`: `PORCENTAJE` | `MONTO_FIJO`, `redondeo`: `NINGUNO` | `Q0_25` | `Q0_50` | `Q1_00`, `aplicaMenusEspeciales`). Audita el cambio con `RECARGO_DOMICILIO_MODIFICADO` (severidad `MEDIA`). Permiso: `domicilios:configurar`."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Previsualizar Recargo a Domicilio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const maxMs = Number(pm.environment.get(\"maxResponseTimeMs\") || 2000);",
+                  "pm.test(\"Status HTTP es 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Tiempo de respuesta aceptable (< \" + maxMs + \" ms)\", function () { pm.expect(pm.response.responseTime).to.be.below(maxMs); });",
+                  "pm.test(\"Devuelve muestra de platillos previsualizados\", function () {",
+                  "    pm.response.to.be.json;",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.ok).to.eql(true);",
+                  "    pm.expect(json.data).to.have.property(\"muestra\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Requested-With",
+                "value": "XMLHttpRequest",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{frontendOrigin}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"activo\": true,\n  \"tipo\": \"PORCENTAJE\",\n  \"valor\": 10,\n  \"redondeo\": \"Q0_50\",\n  \"aplicaMenusEspeciales\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/domicilios/recargo/previsualizar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "domicilios",
+                "recargo",
+                "previsualizar"
+              ]
+            },
+            "description": "Calcula una vista previa sin guardar del impacto del recargo sobre una muestra de platillos de la sucursal (precio base vs precio a domicilio y diferencia). Permiso: `domicilios:configurar`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "13. Portal Público (Pedidos Web)",
+      "description": "Endpoints anónimos para pedidos web y seguimiento. Requieren AMBOS flags activos: `ENABLE_DELIVERY=true` y `ENABLE_PUBLIC_ORDERS=true`.",
+      "item": [
+        {
+          "name": "GET Sucursales Públicas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const maxMs = Number(pm.environment.get(\"maxResponseTimeMs\") || 2000);",
+                  "pm.test(\"Status HTTP es 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Tiempo de respuesta aceptable (< \" + maxMs + \" ms)\", function () { pm.expect(pm.response.responseTime).to.be.below(maxMs); });",
+                  "pm.test(\"Respuesta JSON { ok: true, data }\", function () {",
+                  "    pm.response.to.be.json;",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.ok).to.eql(true);",
+                  "    pm.expect(json.data).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/public/sucursales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public",
+                "sucursales"
+              ]
+            },
+            "description": "Lista las sucursales activas habilitadas para recibir pedidos web en el portal público."
+          },
+          "response": []
+        },
+        {
+          "name": "GET Menú Público",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const maxMs = Number(pm.environment.get(\"maxResponseTimeMs\") || 2000);",
+                  "pm.test(\"Status HTTP es 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Tiempo de respuesta aceptable (< \" + maxMs + \" ms)\", function () { pm.expect(pm.response.responseTime).to.be.below(maxMs); });",
+                  "pm.test(\"Respuesta incluye platillos, zonas y recargoDomicilio\", function () {",
+                  "    pm.response.to.be.json;",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.ok).to.eql(true);",
+                  "    pm.expect(json.data).to.have.property(\"platillos\");",
+                  "    pm.expect(json.data).to.have.property(\"zonasEntrega\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/public/menu?sucursal={{codigoSucursal}}&tipoEntrega=DELIVERY",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public",
+                "menu"
+              ],
+              "query": [
+                {
+                  "key": "sucursal",
+                  "value": "{{codigoSucursal}}",
+                  "disabled": false,
+                  "description": "Código de sucursal (opcional; por defecto primera activa)"
+                },
+                {
+                  "key": "tipoEntrega",
+                  "value": "DELIVERY",
+                  "disabled": false,
+                  "description": "Opcional: DELIVERY | LLEVAR"
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "categoriaId",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Devuelve el catálogo público, zonas de entrega y configuración `recargoDomicilio`. Si el recargo está activo, cada platillo incluye `precioDomicilio`, `precioPapotasDomicilio` y `precioComboDomicilio` calculados por el servidor (aplicables solo a `DELIVERY`)."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Crear Pedido Público",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const maxMs = Number(pm.environment.get(\"maxResponseTimeMs\") || 2000);",
+                  "pm.test(\"Status HTTP es 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Tiempo de respuesta aceptable (< \" + maxMs + \" ms)\", function () { pm.expect(pm.response.responseTime).to.be.below(maxMs); });",
+                  "pm.test(\"Devuelve pedido y trackingToken\", function () {",
+                  "    pm.response.to.be.json;",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.ok).to.eql(true);",
+                  "    pm.expect(json.data).to.have.property(\"trackingToken\");",
+                  "    if (json.data && json.data.trackingToken) {",
+                  "        pm.collectionVariables.set(\"trackingToken\", json.data.trackingToken);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"{{$guid}}\",\n  \"codigoSucursal\": \"{{codigoSucursal}}\",\n  \"tipoEntrega\": \"DELIVERY\",\n  \"zonaEntregaId\": 1,\n  \"direccion\": \"4a calle 12-45 Zona 10\",\n  \"referencia\": \"Portón negro\",\n  \"metodoPagoEsperado\": \"EFECTIVO\",\n  \"montoConQuePaga\": 100,\n  \"observaciones\": \"Sin cebolla\",\n  \"cliente\": {\n    \"nombre\": \"María López\",\n    \"telefono\": \"55123456\",\n    \"nit\": \"CF\"\n  },\n  \"items\": [\n    {\n      \"platilloId\": 1,\n      \"cantidad\": 1\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/public/pedidos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public",
+                "pedidos"
+              ]
+            },
+            "description": "Crea un pedido público `CONTRA_ENTREGA`. Protegido con rate limiting, honeypot, tiempo mínimo, captcha opcional y límites en BD serializados con `pg_advisory_xact_lock` (sin escribir en `auditoria_logs` al rechazar). Acepta `totalEsperado` opcional (fuera de la huella de idempotencia): responde `409 PRECIOS_CAMBIARON` si los precios cambiaron."
+          },
+          "response": []
+        },
+        {
+          "name": "GET Seguimiento Público de Pedido",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const maxMs = Number(pm.environment.get(\"maxResponseTimeMs\") || 2000);",
+                  "pm.test(\"Status HTTP es 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Tiempo de respuesta aceptable (< \" + maxMs + \" ms)\", function () { pm.expect(pm.response.responseTime).to.be.below(maxMs); });",
+                  "pm.test(\"No expone motivoCierre interno\", function () {",
+                  "    pm.response.to.be.json;",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.ok).to.eql(true);",
+                  "    pm.expect(json.data).to.not.have.property(\"motivoCierre\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/public/pedidos/{{trackingToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public",
+                "pedidos",
+                "{{trackingToken}}"
+              ]
+            },
+            "description": "Consulta el estado de seguimiento público de un pedido mediante su `trackingToken`. Nunca expone `motivoCierre` interno del personal (devuelve `mensajeCierre` genérico en estados `CANCELADO`/`FALLIDO`) y oculta `observaciones` y notas de detalle cuando el pedido no se originó en `WEB`."
           },
           "response": []
         }

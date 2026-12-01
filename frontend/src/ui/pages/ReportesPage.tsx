@@ -275,6 +275,29 @@ export const ReportesPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Indicador informativo de domicilios facturados pendientes de cobro (Fase 2) */}
+      {resumen && resumen.porCobrar.cantidad > 0 && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-sm"
+        >
+          <div>
+            <span className="font-bold">Por cobrar (informativo, no suma a ingresos): </span>
+            <span>
+              <strong>{resumen.porCobrar.cantidad}</strong> venta(s) a domicilio facturada(s) pendiente(s) de
+              liquidación por <strong>{formatCurrency(resumen.porCobrar.monto)}</strong>. Se contabilizarán en la
+              fecha en que se cobren en caja.
+            </span>
+          </div>
+          <Link
+            to="/domicilios"
+            className="inline-flex min-h-[36px] items-center rounded-xl border border-amber-300 bg-white px-3 text-xs font-extrabold text-amber-900 hover:bg-amber-100"
+          >
+            Ver en Domicilios
+          </Link>
+        </div>
+      )}
+
       {/* Indicador de inventario en saldo negativo (Fase 4) */}
       {k && (
         <div

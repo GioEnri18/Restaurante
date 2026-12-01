@@ -13,12 +13,21 @@ const {
   requiereMermaAlCerrar,
   validarPermisoTransicion,
 } = require('../src/services/domicilios-estados');
+const {
+  formatearSeguimientoPublico,
+  obtenerMensajeCierrePublico,
+} = require('../src/services/public-pedidos.service');
+const {
+  calcularPrecioDomicilio,
+  calcularPreciosDomicilioPlatillo,
+} = require('../src/shared/utils/recargoDomicilio');
 const { ForbiddenError } = require('../src/shared/errors/AppError');
 const { sanitizarUrlParaLog } = require('../src/shared/logger');
 const { AuditService, REDACTADO } = require('../src/shared/services/audit.service');
 const { verificarCaptcha } = require('../src/shared/services/captcha.service');
 const {
   MENSAJE_RECHAZO_ANTI_ABUSO,
+  claveAdvisoryLockPublico,
   normalizarDireccion,
   obtenerMetricasRechazosPublicos,
   reiniciarMetricasRechazosPublicos,
@@ -408,6 +417,153 @@ describe('Pruebas unitarias del módulo Servicio a Domicilio (sin base de datos)
         env.PUBLIC_ORDERS_MIN_FORM_SECONDS = origMin;
         env.PUBLIC_ORDERS_CAPTCHA_PROVIDER = origProv;
       }
+    });
+
+    it('deriva llaves de advisory lock de 64 bits deterministas y aisladas por ámbito', () => {
+      const kGlobal1 = claveAdvisoryLockPublico('global', 1);
+      const kGlobal1b = claveAdvisoryLockPublico('global', 1);
+      const kGlobal2 = claveAdvisoryLockPublico('global', 2);
+      const kTel = claveAdvisoryLockPublico('tel', 1, '55110001');
+      const kDir = claveAdvisoryLockPublico('dir', 1, '6a avenida 10-25 zona 10');
+
+      assert.equal(kGlobal1, kGlobal1b);
+      assert.notEqual(kGlobal1, kGlobal2);
+      assert.notEqual(kGlobal1, kTel);
+      assert.notEqual(kTel, kDir);
+
+      // Rango válido de bigint con signo en PostgreSQL
+      const MIN_INT64 = -(2n ** 63n);
+      const MAX_INT64 = 2n ** 63n - 1n;
+      for (const k of [kGlobal1, kGlobal2, kTel, kDir]) {
+        const val = BigInt(k);
+        assert.ok(val >= MIN_INT64 && val <= MAX_INT64, `Llave fuera de rango int64: ${k}`);
+      }
+    });
+
+    it('Fase 4: omite motivoCierre, devuelve mensajeCierre genérico y oculta notas internas en pedidos no WEB', () => {
+      assert.equal(
+        obtenerMensajeCierrePublico(CANCELADO),
+        'Tu pedido fue cancelado. Si tienes dudas, comunícate con la sucursal.',
+      );
+      assert.equal(
+        obtenerMensajeCierrePublico(FALLIDO),
+        'No pudimos completar la entrega de tu pedido. Comunícate con la sucursal.',
+      );
+      assert.equal(obtenerMensajeCierrePublico(ENTREGADO), null);
+
+      const base = {
+        trackingToken: '0123456789abcdef01234567',
+        numeroPedido: 'DOM-000123',
+        tipoEntrega: 'DELIVERY',
+        origen: 'POS',
+        estado: CANCELADO,
+        modalidadPago: ModalidadPagoDomicilio.CONTRA_ENTREGA,
+        metodoPagoEsperado: 'EFECTIVO',
+        clienteNombreSnapshot: 'Juan Perez',
+        zonaNombreSnapshot: 'Zona 10',
+        tiempoEstimadoMin: 30,
+        subtotalPlatillos: 80,
+        costoEnvio: 15,
+        total: 95,
+        observaciones: 'NOTA INTERNA CAJERO',
+        motivoCierre: 'TEXTO INTERNO CONFIDENCIAL',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        detalles: [
+          { id: 1, nombrePlatillo: 'Combo', cantidad: 1, precioUnitario: 80, subtotal: 80, notas: 'NOTA INTERNA LINEA' },
+        ],
+        historial: [{ estadoNuevo: CANCELADO, createdAt: new Date(), observacion: 'HISTORIAL INTERNO' }],
+      };
+
+      const pubPos = formatearSeguimientoPublico(base, { codigo: 'SUC-01', nombre: 'Central', direccion: null, telefono: '22334455' });
+      assert.equal('motivoCierre' in pubPos, false);
+      assert.equal(pubPos.mensajeCierre, 'Tu pedido fue cancelado. Si tienes dudas, comunícate con la sucursal.');
+      assert.equal(pubPos.observaciones, null);
+      assert.equal(pubPos.detalles[0].notas, null);
+      const jsonPos = JSON.stringify(pubPos);
+      assert.ok(!jsonPos.includes('TEXTO INTERNO CONFIDENCIAL'));
+      assert.ok(!jsonPos.includes('NOTA INTERNA CAJERO'));
+      assert.ok(!jsonPos.includes('NOTA INTERNA LINEA'));
+      assert.ok(!jsonPos.includes('HISTORIAL INTERNO'));
+
+      // En pedidos origen WEB sí se conservan las observaciones/notas que escribió el propio cliente
+      const pubWeb = formatearSeguimientoPublico({ ...base, origen: 'WEB', estado: EN_RUTA }, null);
+      assert.equal(pubWeb.mensajeCierre, null);
+      assert.equal(pubWeb.observaciones, 'NOTA INTERNA CAJERO');
+      assert.equal(pubWeb.detalles[0].notas, 'NOTA INTERNA LINEA');
+    });
+  });
+
+  describe('Fase 5: Recargo configurable para servicio a domicilio (calcularPrecioDomicilio)', () => {
+    it('devuelve precio base intacto cuando está inactivo, valor=0 o precioBase=0 (cortesía)', () => {
+      assert.deepEqual(calcularPrecioDomicilio(65, { activo: false, tipo: 'PORCENTAJE', valor: 15, redondeoA: 1 }), {
+        precioBase: 65,
+        precioFinal: 65,
+        recargoUnitario: 0,
+      });
+      assert.deepEqual(calcularPrecioDomicilio(65, { activo: true, tipo: 'MONTO_FIJO', valor: 0, redondeoA: 0 }), {
+        precioBase: 65,
+        precioFinal: 65,
+        recargoUnitario: 0,
+      });
+      assert.deepEqual(calcularPrecioDomicilio(0, { activo: true, tipo: 'MONTO_FIJO', valor: 10, redondeoA: 0 }), {
+        precioBase: 0,
+        precioFinal: 0,
+        recargoUnitario: 0,
+      });
+    });
+
+    it('calcula recargo porcentual y monto fijo con redondeo half-up (0.25, 0.50, 1.00) y piso en precioBase', () => {
+      // Porcentaje exacto sin redondeo
+      assert.deepEqual(calcularPrecioDomicilio(65, { activo: true, tipo: 'PORCENTAJE', valor: 10, redondeoA: 0 }), {
+        precioBase: 65,
+        precioFinal: 71.5,
+        recargoUnitario: 6.5,
+      });
+      // Monto fijo
+      assert.deepEqual(calcularPrecioDomicilio(65, { activo: true, tipo: 'MONTO_FIJO', valor: 5.5, redondeoA: 0 }), {
+        precioBase: 65,
+        precioFinal: 70.5,
+        recargoUnitario: 5.5,
+      });
+      // Redondeo half-up a 0.50: 10.25 -> 10.50
+      assert.deepEqual(calcularPrecioDomicilio(10, { activo: true, tipo: 'PORCENTAJE', valor: 2.5, redondeoA: 0.5 }), {
+        precioBase: 10,
+        precioFinal: 10.5,
+        recargoUnitario: 0.5,
+      });
+      // Redondeo half-up a 0.25: 10 + 1.125 = 11.125 -> 11.25
+      assert.deepEqual(calcularPrecioDomicilio(10, { activo: true, tipo: 'MONTO_FIJO', valor: 1.13, redondeoA: 0.25 }), {
+        precioBase: 10,
+        precioFinal: 11.25,
+        recargoUnitario: 1.25,
+      });
+      // Nunca por debajo del precio base (10.10 + 1% = 10.201; redondeo a Q1 daría 10.00 -> piso 10.10)
+      assert.deepEqual(calcularPrecioDomicilio(10.1, { activo: true, tipo: 'PORCENTAJE', valor: 1, redondeoA: 1 }), {
+        precioBase: 10.1,
+        precioFinal: 10.1,
+        recargoUnitario: 0,
+      });
+    });
+
+    it('respeta interruptor aplicaAMenusEspeciales y resuelve variantes Papotas / Combo en catálogo', () => {
+      const cfgNoEsp = { activo: true, tipo: 'PORCENTAJE', valor: 10, redondeoA: 0, aplicaAMenusEspeciales: false };
+      assert.equal(calcularPrecioDomicilio(50, cfgNoEsp, { esMenuEspecial: true }).precioFinal, 50);
+      assert.equal(calcularPrecioDomicilio(50, cfgNoEsp, { esMenuEspecial: false }).precioFinal, 55);
+
+      const cfgActivo = { activo: true, tipo: 'PORCENTAJE', valor: 10, redondeoA: 0.5, aplicaAMenusEspeciales: true };
+      const platilloPapas = { nombre: 'Hamburguesa con papas', categoria: { nombre: 'Fuertes' } };
+      const preciosPapas = calcularPreciosDomicilioPlatillo(platilloPapas, 60, cfgActivo, false);
+      assert.equal(preciosPapas.precioDomicilio, 66);
+      assert.equal(preciosPapas.precioPapotasDomicilio, 72.5); // (60+6)*1.10 = 72.60 -> redondeo 0.50 = 72.50
+
+      const bebida = { nombre: 'Horchata natural', categoria: { nombre: 'Bebidas Naturales' } };
+      const preciosBeb = calcularPreciosDomicilioPlatillo(bebida, 15, cfgActivo, false);
+      assert.equal(preciosBeb.precioDomicilio, 16.5);
+      assert.equal(preciosBeb.precioComboDomicilio, 11); // combo base Q10 * 1.10 = Q11
+
+      // Inactivo devuelve objeto vacío (no altera contrato)
+      assert.deepEqual(calcularPreciosDomicilioPlatillo(platilloPapas, 60, { activo: false, valor: 10 }, false), {});
     });
   });
 });

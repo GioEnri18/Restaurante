@@ -131,7 +131,7 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
     vi.restoreAllMocks();
   });
 
-  it('muestra badge con órdenes nuevas (Domicilio y Para llevar), las lista y redirige a /domicilios al hacer clic', async () => {
+  it('muestra badge con órdenes nuevas (Domicilio y Para llevar) y redirige directamente a /domicilios al hacer clic', async () => {
     const user = userEvent.setup();
     vi.spyOn(domiciliosService, 'listarPedidos').mockResolvedValue({
       items: [
@@ -157,18 +157,14 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
     });
     expect(botonCampana).toBeInTheDocument();
 
+    // Clic directo sobre el botón Pedidos redirige inmediatamente a /domicilios
     await user.click(botonCampana);
-    expect(screen.getByText('DOM-0001')).toBeInTheDocument();
-    expect(screen.getByText('LLV-0002')).toBeInTheDocument();
-
-    // Clic en una orden redirige directamente a /domicilios
-    await user.click(screen.getByText('LLV-0002'));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Vista Domicilios' })).toBeInTheDocument();
     });
   });
 
-  it('sigue sonando cada 4 segundos mientras hay pedidos sin aceptar y se detiene al aceptarlos', async () => {
+  it('sigue sonando cada 1 segundo mientras hay pedidos sin aceptar y se detiene al aceptarlos', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const spySonido = vi.spyOn(soundUtil, 'reproducirCampanaOrden').mockReturnValue(true);
@@ -199,9 +195,9 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
         expect(spySonido).toHaveBeenCalledTimes(1);
       });
 
-      // Sigue sonando mientras el cajero no la acepta (4s y 8s)
-      await vi.advanceTimersByTimeAsync(8100);
-      expect(spySonido.mock.calls.length).toBeGreaterThanOrEqual(3);
+      // Sigue sonando cada 1 segundo (en 3.1s debe haber sonado al menos 4 veces: t=0, 1s, 2s, 3s)
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(spySonido.mock.calls.length).toBeGreaterThanOrEqual(4);
 
       // El cajero acepta el pedido en /domicilios -> se dispara el evento y desaparece de NUEVO
       window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
@@ -213,7 +209,7 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
       });
 
       const llamadasAlAceptar = spySonido.mock.calls.length;
-      await vi.advanceTimersByTimeAsync(9000);
+      await vi.advanceTimersByTimeAsync(4000);
       // Ya no volvió a sonar tras aceptar todos los pedidos
       expect(spySonido).toHaveBeenCalledTimes(llamadasAlAceptar);
     } finally {

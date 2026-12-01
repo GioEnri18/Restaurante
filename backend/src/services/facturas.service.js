@@ -19,12 +19,25 @@ async function alcanceTurnoCajero(user, transaction) {
     if (!turno) return { id: -1, fecha: { [Op.gte]: new Date('9999-01-01Z') } };
     return { id: turno.id, fecha: { [Op.gte]: turno.fechaApertura, [Op.lte]: endOfDayInTimezone(toIsoDateInTimezone(turno.fechaApertura)) } };
 }
+function filtroVentaTurnoCajero(turno) {
+    if (!turno) return null;
+    // Permite ver/reimprimir facturas del turno cuya venta fue cobrada en el turno actual,
+    // incluyendo domicilios emitidos el día anterior y liquidados hoy.
+    return {
+        cajaSesionId: turno.id,
+        [Op.or]: [
+            { cobradoEn: turno.fecha },
+            { cobradoEn: null, createdAt: turno.fecha },
+        ],
+    };
+}
 class FacturasService {
     static async listar(sucursalId, query, user) {
         // Paginación obligatoria de 10 registros por página por defecto
         const { page, limit, skip } = parsePagination(query.page, query.limit, FACTURAS_PAGE_SIZE, 50);
         const where = { sucursalId };
         const turno = await alcanceTurnoCajero(user);
+        const whereVentaTurno = filtroVentaTurnoCajero(turno);
         if (query.numero?.trim()) {
             where.numeroCompleto = { [Op.iLike]: patronContiene(query.numero.trim()) };
         }
@@ -54,7 +67,6 @@ class FacturasService {
                 rangoMonto[Op.lte] = Number(query.montoMax);
             where.total = rangoMonto;
         }
-        if (turno) where[Op.and] = [{ createdAt: turno.fecha }];
         const { rows, count } = await Factura.findAndCountAll({
             where: where,
             order: [['createdAt', 'DESC']],
@@ -64,10 +76,11 @@ class FacturasService {
                 {
                     model: Venta,
                     as: 'venta',
-                    attributes: ['id', 'tipoServicio', 'metodoPago', 'costoEnvio', 'pedidoDomicilioId'],
-                    ...(turno ? { where: { cajaSesionId: turno.id } } : {}),
+                    attributes: ['id', 'tipoServicio', 'metodoPago', 'costoEnvio', 'pedidoDomicilioId', 'cobradoEn', 'cobradoPorId'],
+                    ...(whereVentaTurno ? { where: whereVentaTurno } : {}),
                     include: [
                         { model: Usuario, as: 'usuario', attributes: ['id', 'nombreCompleto'] },
+                        { model: Usuario, as: 'cobradoPor', attributes: ['id', 'nombreCompleto'] },
                         { model: Mesa, as: 'mesa', attributes: ['numero'] },
                         { model: Comanda, as: 'comanda', attributes: ['numeroComanda'] },
                     ],
@@ -88,8 +101,9 @@ class FacturasService {
     }
     static async obtenerDetalle(id, sucursalId, user) {
         const turno = await alcanceTurnoCajero(user);
+        const whereVentaTurno = filtroVentaTurnoCajero(turno);
         const factura = await Factura.findOne({
-            where: { id, sucursalId, ...(turno ? { createdAt: turno.fecha } : {}) },
+            where: { id, sucursalId },
             include: [
                 {
                     model: Sucursal,
@@ -100,9 +114,10 @@ class FacturasService {
                 {
                     model: Venta,
                     as: 'venta',
-                    ...(turno ? { where: { cajaSesionId: turno.id } } : {}),
+                    ...(whereVentaTurno ? { where: whereVentaTurno } : {}),
                     include: [
                         { model: Usuario, as: 'usuario', attributes: ['id', 'nombreCompleto'] },
+                        { model: Usuario, as: 'cobradoPor', attributes: ['id', 'nombreCompleto'] },
                         { model: Mesa, as: 'mesa', attributes: ['id', 'numero'] },
                         { model: Comanda, as: 'comanda' },
                         { model: VentaDetalle, as: 'detalles' },
@@ -125,12 +140,13 @@ class FacturasService {
     static async reimprimir(user, facturaId, clientMeta, documento = 'FACTURA') {
         return withTransaction(async (tx) => {
             const turno = await alcanceTurnoCajero(user, tx);
+            const whereVentaTurno = filtroVentaTurnoCajero(turno);
             const actual = await Factura.findOne({
-                where: { id: facturaId, sucursalId: user.sucursalId, ...(turno ? { createdAt: turno.fecha } : {}) },
+                where: { id: facturaId, sucursalId: user.sucursalId },
                 lock: tx.LOCK.UPDATE,
                 transaction: tx,
             });
-            if (!actual || (turno && !(await Venta.count({ where: { id: actual.ventaId, cajaSesionId: turno.id }, transaction: tx })))) {
+            if (!actual || (whereVentaTurno && !(await Venta.count({ where: { id: actual.ventaId, ...whereVentaTurno }, transaction: tx })))) {
                 throw new NotFoundError('Factura no encontrada');
             }
             const prevCount = actual.reimpresionesCount;
@@ -214,15 +230,21 @@ class FacturasService {
      * la cancelación/fallo de pedidos a domicilio PREPAGADO en la misma transacción.
      */
     static async anularEnTransaccion(tx, user, facturaId, input, clientMeta, opciones = {}) {
-        // 1. Exigir caja abierta actual (no se permite alterar sesiones ya cerradas)
-        const cajaAbierta = await CajaSesion.findOne({
-            where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
-            lock: tx.LOCK.UPDATE,
-            transaction: tx,
-        });
-        if (!cajaAbierta) {
-            throw new BadRequestError('No se puede anular una factura sin una caja abierta. Abre una sesión de caja primero.');
+        // 1. En anulaciones directas desde /facturas (no provenientes de Domicilios) toda factura
+        // anulable ya fue cobrada, así que exigimos y bloqueamos la caja abierta desde el inicio
+        // (conservando orden de bloqueos caja -> factura -> ingredientes y el error 400 esperado).
+        let cajaAbierta = null;
+        if (!opciones.desdePedidoDomicilio) {
+            cajaAbierta = await CajaSesion.findOne({
+                where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
+                lock: tx.LOCK.UPDATE,
+                transaction: tx,
+            });
+            if (!cajaAbierta) {
+                throw new BadRequestError('No se puede anular una factura sin una caja abierta. Abre una sesión de caja primero.');
+            }
         }
+        // 2. Consultar factura y venta asociada
         const factura = await Factura.findOne({
             where: { id: facturaId, sucursalId: user.sucursalId },
             include: [{ model: Venta, as: 'venta' }],
@@ -238,6 +260,27 @@ class FacturasService {
         if (pagoPendiente && !opciones.desdePedidoDomicilio) {
             throw new ConflictError('Cancela el pedido desde Domicilios para anular esta factura pendiente de cobro');
         }
+        // 3. Desde Domicilios: exigir y bloquear caja abierta SOLO cuando hubo cobro (PREPAGADO o ya cobrada).
+        // Si pagoPendiente === true, no hay dinero que devolver ni se exige caja abierta; la auditoría guarda
+        // el id de caja si hubiera una abierta o null si está cerrada.
+        if (opciones.desdePedidoDomicilio) {
+            if (!pagoPendiente) {
+                cajaAbierta = await CajaSesion.findOne({
+                    where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
+                    lock: tx.LOCK.UPDATE,
+                    transaction: tx,
+                });
+                if (!cajaAbierta) {
+                    throw new BadRequestError('No se puede anular una factura sin una caja abierta. Abre una sesión de caja primero.');
+                }
+            } else {
+                cajaAbierta = await CajaSesion.findOne({
+                    where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
+                    attributes: ['id'],
+                    transaction: tx,
+                });
+            }
+        }
         const motivo = input.motivo.trim();
         const codigoMotivo = normalizarCodigoMotivo(
             input.codigoMotivo,
@@ -247,7 +290,7 @@ class FacturasService {
         const correlacionId = opciones.correlacionId ?? AuditService.crearCorrelacionId();
         const aprobadorId = opciones.aprobadorId ?? null;
         const fechaAnulacion = new Date();
-        // 2. Actualización atómica condicionada para impedir doble anulación concurrente
+        // 3. Actualización atómica condicionada para impedir doble anulación concurrente
         const [updatedCount] = await Factura.update({
             estado: EstadoFactura.ANULADA,
             motivoAnulacion: motivo,
@@ -271,29 +314,31 @@ class FacturasService {
             });
             mesaLiberada = mesasCount > 0;
         }
-        // 3. Registrar el reintegro en la caja actual cuando hubo un cobro.
+        // 4. Registrar el reintegro en la caja actual únicamente cuando hubo un cobro.
         const totalAnulado = round2(Number(factura.total));
         const montoReintegro = pagoPendiente ? 0 : totalAnulado;
-        const referenciaSesion = factura.venta.cajaSesionId === cajaAbierta.id
-            ? `caja actual #${cajaAbierta.id}`
-            : `venta original en caja #${factura.venta.cajaSesionId}`;
-        const movimientoEgreso = montoReintegro > 0 ? await CajaMovimiento.create({
-            sucursalId: user.sucursalId,
-            cajaSesionId: cajaAbierta.id,
-            usuarioId: user.id,
-            ventaId: factura.ventaId,
-            tipo: TipoMovimientoCaja.EGRESO_ANULACION,
-            metodoPago: factura.venta.metodoPago,
-            monto: montoReintegro,
-            descripcion: `Anulación factura ${factura.numeroCompleto} (${referenciaSesion}): ${motivo}`,
-        }, { transaction: tx }) : null;
-        if (montoReintegro > 0 && factura.venta.metodoPago === MetodoPago.TARJETA) {
-            await cajaAbierta.increment({ totalEgresos: montoReintegro, totalEgresosTarjeta: montoReintegro }, { transaction: tx });
+        let movimientoEgreso = null;
+        if (montoReintegro > 0 && cajaAbierta) {
+            const referenciaSesion = factura.venta.cajaSesionId === cajaAbierta.id
+                ? `caja actual #${cajaAbierta.id}`
+                : `venta original en caja #${factura.venta.cajaSesionId}`;
+            movimientoEgreso = await CajaMovimiento.create({
+                sucursalId: user.sucursalId,
+                cajaSesionId: cajaAbierta.id,
+                usuarioId: user.id,
+                ventaId: factura.ventaId,
+                tipo: TipoMovimientoCaja.EGRESO_ANULACION,
+                metodoPago: factura.venta.metodoPago,
+                monto: montoReintegro,
+                descripcion: `Anulación factura ${factura.numeroCompleto} (${referenciaSesion}): ${motivo}`,
+            }, { transaction: tx });
+            if (factura.venta.metodoPago === MetodoPago.TARJETA) {
+                await cajaAbierta.increment({ totalEgresos: montoReintegro, totalEgresosTarjeta: montoReintegro }, { transaction: tx });
+            } else {
+                await cajaAbierta.increment('totalEgresos', { by: montoReintegro, transaction: tx });
+            }
         }
-        else if (montoReintegro > 0) {
-            await cajaAbierta.increment('totalEgresos', { by: montoReintegro, transaction: tx });
-        }
-        // 4. Opcional: reintegrar ingredientes al inventario con bloqueo FOR UPDATE ordenado por ID
+        // 5. Opcional: reintegrar ingredientes al inventario con bloqueo FOR UPDATE ordenado por ID
         let ingredientesReintegrados = 0;
         if (input.reintegrarInventario) {
             const salidasVenta = await InventarioMovimiento.findAll({
@@ -343,17 +388,18 @@ class FacturasService {
                 }
             }
         }
-        // 5. Auditoría inmutable con valor anterior y nuevo, impacto financiero, turno y correlación
+        // 6. Auditoría inmutable con valor anterior y nuevo, impacto financiero, turno y correlación
+        const cajaAuditoriaId = cajaAbierta?.id ?? null;
         const repeticionesEnTurno = await AuditService.contarRepeticionesEnTurno({
             sucursalId: user.sucursalId,
             usuarioId: user.id,
-            cajaSesionId: cajaAbierta.id,
+            cajaSesionId: cajaAuditoriaId,
             accion: ACCIONES_AUDITORIA.ANULACION_FACTURA,
         }, tx);
         await AuditService.registrarEvento({
             user,
             clientMeta,
-            cajaSesionId: cajaAbierta.id,
+            cajaSesionId: cajaAuditoriaId,
             aprobadorId,
             correlacionId,
         }, {
@@ -365,14 +411,14 @@ class FacturasService {
                 estado: EstadoFactura.EMITIDA,
                 total: totalAnulado,
                 metodoPago: factura.venta.metodoPago,
-                cajaOriginalId: factura.venta.cajaSesionId,
+                cajaOriginalId: factura.venta.cajaSesionId ?? null,
             },
             valorNuevo: {
                 numeroCompleto: factura.numeroCompleto,
                 estado: EstadoFactura.ANULADA,
                 total: totalAnulado,
                 motivoAnulacion: motivo,
-                cajaEgresoId: movimientoEgreso ? cajaAbierta.id : null,
+                cajaEgresoId: movimientoEgreso ? cajaAuditoriaId : null,
                 cajaMovimientoId: movimientoEgreso?.id ?? null,
                 reintegrarInventario: input.reintegrarInventario,
                 ingredientesReintegrados,
@@ -385,8 +431,8 @@ class FacturasService {
         }, tx);
         return {
             factura: facturaAnulada ? facturaAnulada.get({ plain: true }) : null,
-            cajaRevertidaId: cajaAbierta.id,
-            cajaOriginalId: factura.venta.cajaSesionId,
+            cajaRevertidaId: cajaAuditoriaId,
+            cajaOriginalId: factura.venta.cajaSesionId ?? null,
             ingredientesReintegrados,
             mesaLiberada,
         };

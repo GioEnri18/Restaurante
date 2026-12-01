@@ -27,11 +27,13 @@ const {
 } = require('../shared/errors/AppError');
 const { AuditService } = require('../shared/services/audit.service');
 const {
+  adquirirBloqueosLimitesPublicos,
   validarLimitesDbPedidoPublico,
   validarProteccionesPreviasPublicas,
 } = require('../shared/services/public-orders-guard.service');
 const { patronContiene } = require('../shared/utils/busqueda');
 const { normalizarTelefono } = require('../shared/utils/privacidadDomicilio');
+const { calcularPreciosDomicilioPlatillo } = require('../shared/utils/recargoDomicilio');
 const { round2 } = require('../shared/utils/tax');
 const { cotizarPlatillosYValidarStockLectura } = require('./domicilios.service');
 const {
@@ -42,6 +44,7 @@ const {
   ORDEN_PRECEDENCIA_MENU_ESPECIAL,
   evaluarEstadoMenuEspecial,
 } = require('./menu.service');
+const { RecargoDomicilioService } = require('./recargo-domicilio.service');
 
 /**
  * Resuelve la sucursal activa por código (insensible a mayúsculas) o toma la primera activa.
@@ -111,13 +114,30 @@ function purgarTokensTrackingVencidosSiCorresponde() {
 }
 
 /**
+ * Devuelve un mensaje genérico seguro para el cliente final cuando el pedido cerró sin entrega.
+ * Nunca expone el `motivoCierre` interno escrito por el personal.
+ */
+function obtenerMensajeCierrePublico(estado) {
+  if (estado === EstadoPedidoDomicilio.CANCELADO) {
+    return 'Tu pedido fue cancelado. Si tienes dudas, comunícate con la sucursal.';
+  }
+  if (estado === EstadoPedidoDomicilio.FALLIDO) {
+    return 'No pudimos completar la entrega de tu pedido. Comunícate con la sucursal.';
+  }
+  return null;
+}
+
+/**
  * Formatea la respuesta pública de seguimiento sin exponer PII (ni teléfono ni dirección en claro)
- * ni información interna de empleados.
+ * ni información interna escrita por empleados (como `motivoCierre` o notas de pedidos POS).
  */
 function formatearSeguimientoPublico(pedido, sucursal) {
   const plain = typeof pedido.get === 'function' ? pedido.get({ plain: true }) : pedido;
   const primerNombre = String(plain.clienteNombreSnapshot || 'Cliente').trim().split(/\s+/)[0];
   const { expiraEn } = calcularVencimientoTracking(plain, new Date(), env.DELIVERY_TRACKING_TTL_HORAS);
+  const origen = plain.origen || 'WEB';
+  // Solo los pedidos creados desde WEB contienen observaciones/notas escritas por el propio cliente
+  const esPedidoWeb = origen === 'WEB';
 
   return {
     trackingToken: plain.trackingToken,
@@ -125,7 +145,7 @@ function formatearSeguimientoPublico(pedido, sucursal) {
     trackingTtlHoras: env.DELIVERY_TRACKING_TTL_HORAS,
     numeroPedido: plain.numeroPedido,
     tipoEntrega: plain.tipoEntrega || 'DELIVERY',
-    origen: plain.origen || 'WEB',
+    origen,
     estado: plain.estado,
     modalidadPago: plain.modalidadPago,
     metodoPagoEsperado: plain.metodoPagoEsperado,
@@ -135,8 +155,8 @@ function formatearSeguimientoPublico(pedido, sucursal) {
     subtotalPlatillos: round2(Number(plain.subtotalPlatillos)),
     costoEnvio: round2(Number(plain.costoEnvio ?? 0)),
     total: round2(Number(plain.total)),
-    observaciones: plain.observaciones ?? null,
-    motivoCierre: plain.motivoCierre ?? null,
+    observaciones: esPedidoWeb ? (plain.observaciones ?? null) : null,
+    mensajeCierre: obtenerMensajeCierrePublico(plain.estado),
     createdAt: plain.createdAt,
     updatedAt: plain.updatedAt,
     entregadoEn: plain.entregadoEn ?? null,
@@ -154,7 +174,7 @@ function formatearSeguimientoPublico(pedido, sucursal) {
       cantidad: Number(d.cantidad),
       precioUnitario: round2(Number(d.precioUnitario)),
       subtotal: round2(Number(d.subtotal)),
-      notas: d.notas ?? null,
+      notas: esPedidoWeb ? (d.notas ?? null) : null,
     })),
     historial: (plain.historial ?? []).map((h) => ({
       estado: h.estadoNuevo,
@@ -219,7 +239,7 @@ class PublicPedidosService {
         : {}),
     };
 
-    const [categorias, platillos, zonas, menusEspeciales] = await Promise.all([
+    const [categorias, platillos, zonas, menusEspeciales, configRecargo] = await Promise.all([
       Categoria.findAll({
         where: {
           activa: true,
@@ -256,6 +276,7 @@ class PublicPedidosService {
           },
         ],
       }),
+      RecargoDomicilioService.obtener(sucursalId),
     ]);
 
     const menuEspecialActivo =
@@ -277,6 +298,13 @@ class PublicPedidosService {
         const precioVigente = precioBase >= 0.01 ? (especial?.precioEspecial ?? precioBase) : 0;
         if (precioVigente < 0.01) return null;
 
+        const preciosDomicilio = calcularPreciosDomicilioPlatillo(
+          p,
+          precioVigente,
+          configRecargo,
+          Boolean(especial),
+        );
+
         return {
           id: p.id,
           categoriaId: p.categoriaId,
@@ -286,6 +314,7 @@ class PublicPedidosService {
           descripcion: p.descripcion ?? null,
           imagenUrl: p.imagenUrl ?? null,
           precioVenta: round2(precioVigente),
+          ...preciosDomicilio,
           esEspecialHoy: Boolean(especial),
         };
       })
@@ -305,6 +334,13 @@ class PublicPedidosService {
         nombre: sucursal.nombre,
         direccion: sucursal.direccion ?? null,
         telefono: sucursal.telefono ?? null,
+      },
+      recargoDomicilio: {
+        activo: Boolean(configRecargo.activo && configRecargo.valor > 0),
+        tipo: configRecargo.tipo,
+        valor: configRecargo.valor,
+        redondeoA: configRecargo.redondeoA,
+        aplicaAMenusEspeciales: configRecargo.aplicaAMenusEspeciales,
       },
       menuEspecialActivo: menuEspecialActivo
         ? {
@@ -361,10 +397,21 @@ class PublicPedidosService {
 
     try {
       return await withTransaction(async (tx) => {
+        // 0.1 Adquirir advisory locks transaccionales en orden fijo (global -> teléfono -> dirección)
+        // antes de re-verificar idempotencia y contar límites en BD, evitando condiciones de carrera
+        // y preservando la respuesta idempotente si la misma clave llegó en paralelo.
+        await adquirirBloqueosLimitesPublicos({
+          tx,
+          sucursalId,
+          telefonoNorm,
+          tipoEntrega: input.tipoEntrega,
+          direccionRaw: input.direccion,
+        });
+
         const concurrente = await buscarPrevio(tx);
         if (concurrente) return concurrente;
 
-        // 0.1 Validaciones anti-abuso en BD (bloqueo web del cliente + límites indexados)
+        // 0.2 Validaciones anti-abuso en BD (bloqueo web del cliente + límites indexados)
         // Los rechazos se registran solo en Pino (warn, sin PII) y métricas; nunca en auditoria_logs.
         await validarLimitesDbPedidoPublico({
           tx,
@@ -373,6 +420,7 @@ class PublicPedidosService {
           tipoEntrega: input.tipoEntrega,
           direccionRaw: input.direccion,
           clientMeta,
+          bloqueosYaAdquiridos: true,
         });
 
         // 1. Si es domicilio, validar zona activa de la sucursal
@@ -387,7 +435,7 @@ class PublicPedidosService {
           }
         }
 
-        // 2. Cotizar platillos desde BD (ignora cualquier precio del cliente; respeta menú especial vigente)
+        // 2. Cotizar platillos desde BD (ignora cualquier precio del cliente; respeta menú especial y recargo solo en DELIVERY)
         const { detallesPreparados, subtotalPlatillos } = await cotizarPlatillosYValidarStockLectura(
           tx,
           sucursalId,
@@ -399,6 +447,7 @@ class PublicPedidosService {
             tipoPapas: i.tipoPapas ?? null,
             esBebidaCombo: Boolean(i.esBebidaCombo),
           })),
+          { tipoEntrega: input.tipoEntrega },
         );
 
         const costoEnvio = esDelivery ? round2(Number(zona.costoEnvio)) : 0;
@@ -410,6 +459,32 @@ class PublicPedidosService {
         }
 
         const total = round2(subtotalPlatillos + costoEnvio);
+
+        // Validar totalEsperado (opcional, fuera de la huella de idempotencia): si el precio cambió
+        // mientras el cliente armaba el carrito, devolver 409 PRECIOS_CAMBIARON con el nuevo desglose.
+        if (input.totalEsperado !== undefined && input.totalEsperado !== null) {
+          const totalEsperado = round2(Number(input.totalEsperado));
+          if (Math.abs(totalEsperado - total) > 0.009) {
+            throw new AppError(
+              'Los precios cambiaron antes de confirmar tu pedido. Revisa el nuevo total e intenta nuevamente.',
+              409,
+              'PRECIOS_CAMBIARON',
+              {
+                totalEsperado,
+                totalActual: total,
+                subtotalPlatillos,
+                costoEnvio,
+                detalles: detallesPreparados.map((d) => ({
+                  platilloId: d.platilloId,
+                  nombrePlatillo: d.nombrePlatillo,
+                  cantidad: d.cantidad,
+                  precioUnitario: d.precioUnitario,
+                  subtotal: d.subtotal,
+                })),
+              },
+            );
+          }
+        }
 
         // 3. Crear o reutilizar cliente por teléfono único en sucursal
         let cliente = await Cliente.findOne({
@@ -619,4 +694,10 @@ class PublicPedidosService {
   }
 }
 
-module.exports = { PublicPedidosService, calcularVencimientoTracking };
+module.exports = {
+  PublicPedidosService,
+  calcularVencimientoTracking,
+  calcularHuellaPublica,
+  formatearSeguimientoPublico,
+  obtenerMensajeCierrePublico,
+};

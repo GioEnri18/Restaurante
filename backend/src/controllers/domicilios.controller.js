@@ -1,11 +1,40 @@
 const { ClientesDomicilioService } = require('../services/clientes-domicilio.service');
 const { DomiciliosService } = require('../services/domicilios.service');
+const { RecargoDomicilioService } = require('../services/recargo-domicilio.service');
 const { ZonasEntregaService } = require('../services/zonas-entrega.service');
 
 /**
  * Controlador HTTP del módulo de Servicio a Domicilio (Zonas, Clientes/Direcciones y Pedidos).
  */
 class DomiciliosController {
+  // --- Recargo de precios a domicilio ---
+  static async obtenerRecargo(req, res, next) {
+    try {
+      const data = await RecargoDomicilioService.obtener(req.user.sucursalId);
+      res.status(200).json({ ok: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async actualizarRecargo(req, res, next) {
+    try {
+      const data = await RecargoDomicilioService.actualizar(req.user, req.body, req.clientMeta);
+      res.status(200).json({ ok: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async previsualizarRecargo(req, res, next) {
+    try {
+      const data = await RecargoDomicilioService.previsualizar(req.user.sucursalId, req.body);
+      res.status(200).json({ ok: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   // --- Zonas de entrega ---
   static async listarZonas(req, res, next) {
     try {

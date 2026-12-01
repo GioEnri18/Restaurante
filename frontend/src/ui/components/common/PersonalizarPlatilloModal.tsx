@@ -7,6 +7,7 @@ import {
   calcularPrecioUnitarioPersonalizado,
   esPlatoElegibleParaCombo,
   obtenerBebidasComboDisponibles,
+  obtenerPrecioCatalogoMostrar,
   PlatilloPersonalizableMinimo,
   platilloTienePapas,
   REGLAS_PERSONALIZACION,
@@ -24,6 +25,7 @@ export interface ConfirmarPersonalizacionResultado<T extends PlatilloPersonaliza
 interface PersonalizarPlatilloModalProps<T extends PlatilloPersonalizableMinimo> {
   platillo: T | null;
   catalogo: T[];
+  usarPrecioDomicilio?: boolean;
   onClose: () => void;
   onConfirm: (resultado: ConfirmarPersonalizacionResultado<T>) => void;
 }
@@ -38,6 +40,7 @@ type ModoCombo = 'NINGUNO' | TipoBebidaCombo;
 export function PersonalizarPlatilloModal<T extends PlatilloPersonalizableMinimo>({
   platillo,
   catalogo,
+  usarPrecioDomicilio = false,
   onClose,
   onConfirm,
 }: PersonalizarPlatilloModalProps<T>) {
@@ -84,20 +87,29 @@ export function PersonalizarPlatilloModal<T extends PlatilloPersonalizableMinimo
 
   if (!platillo) return null;
 
+  const precioBaseMostrar = obtenerPrecioCatalogoMostrar(platillo, usarPrecioDomicilio);
   const precioPlatilloUnit = calcularPrecioUnitarioPersonalizado(platillo, {
     tipoPapas: tienePapas ? tipoPapas : null,
+    usarPrecioDomicilio,
   });
 
   const precioBebidaComboUnit =
     bebidaSeleccionada && modoCombo !== 'NINGUNO'
-      ? calcularPrecioBebidaCombo(bebidaSeleccionada.precioVenta, modoCombo)
+      ? calcularPrecioUnitarioPersonalizado(bebidaSeleccionada, {
+          esBebidaCombo: true,
+          usarPrecioDomicilio,
+        })
       : 0;
+
+  const precioBebidaIndividualMostrar = bebidaSeleccionada
+    ? obtenerPrecioCatalogoMostrar(bebidaSeleccionada, usarPrecioDomicilio)
+    : 0;
 
   const ahorroBebidaUnit =
     bebidaSeleccionada && modoCombo !== 'NINGUNO'
       ? Math.max(
           0,
-          Math.round((bebidaSeleccionada.precioVenta - precioBebidaComboUnit) * 100) / 100,
+          Math.round((precioBebidaIndividualMostrar - precioBebidaComboUnit) * 100) / 100,
         )
       : 0;
 
@@ -106,13 +118,21 @@ export function PersonalizarPlatilloModal<T extends PlatilloPersonalizableMinimo
 
   const precioNaturalMin = bebidas.naturales.length
     ? Math.min(
-        ...bebidas.naturales.map((b) => calcularPrecioBebidaCombo(b.precioVenta, 'NATURAL')),
+        ...bebidas.naturales.map((b) =>
+          usarPrecioDomicilio && typeof b.precioComboDomicilio === 'number'
+            ? b.precioComboDomicilio
+            : calcularPrecioBebidaCombo(b.precioVenta, 'NATURAL'),
+        ),
       )
     : REGLAS_PERSONALIZACION.COMBO_BEBIDA_NATURAL_Q;
 
   const precioGaseosaMin = bebidas.gaseosas.length
     ? Math.min(
-        ...bebidas.gaseosas.map((b) => calcularPrecioBebidaCombo(b.precioVenta, 'GASEOSA')),
+        ...bebidas.gaseosas.map((b) =>
+          usarPrecioDomicilio && typeof b.precioComboDomicilio === 'number'
+            ? b.precioComboDomicilio
+            : calcularPrecioBebidaCombo(b.precioVenta, 'GASEOSA'),
+        ),
       )
     : REGLAS_PERSONALIZACION.COMBO_GASEOSA_MAX_Q;
 
@@ -144,9 +164,13 @@ export function PersonalizarPlatilloModal<T extends PlatilloPersonalizableMinimo
             <p className="truncate text-base font-black text-slate-900">{platillo.nombre}</p>
           </div>
           <div className="shrink-0 text-right">
-            <p className="text-[11px] font-bold uppercase text-slate-500">Precio base</p>
+            <p className="text-[11px] font-bold uppercase text-slate-500">
+              {usarPrecioDomicilio && typeof platillo.precioDomicilio === 'number'
+                ? 'Precio domicilio'
+                : 'Precio base'}
+            </p>
             <p className="text-lg font-black text-brand-700">
-              {formatCurrency(platillo.precioVenta)}
+              {formatCurrency(precioBaseMostrar)}
             </p>
           </div>
         </div>

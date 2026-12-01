@@ -67,6 +67,9 @@ export interface PlatilloModel {
   imagenUrl: string | null;
   precioVenta: number;
   precioRegular: number;
+  precioDomicilio?: number | null;
+  precioPapotasDomicilio?: number | null;
+  precioComboDomicilio?: number | null;
   esEspecialHoy: boolean;
   costoReceta: number;
   disponible: boolean;
@@ -128,11 +131,40 @@ export interface MenuEspecialModel {
   platillos: MenuEspecialPlatilloModel[];
 }
 
+export type TipoRecargoDomicilio = 'PORCENTAJE' | 'MONTO_FIJO';
+
+export interface RecargoDomicilioResumenModel {
+  activo: boolean;
+  tipo: TipoRecargoDomicilio;
+  valor: number;
+  redondeoA: number;
+  aplicaAMenusEspeciales: boolean;
+}
+
+export interface RecargoDomicilioConfigModel extends RecargoDomicilioResumenModel {
+  sucursalId: number;
+  updatedById: number | null;
+  actualizadoPor: { id: number; nombreCompleto: string; username: string } | null;
+  updatedAt: string | null;
+}
+
+export interface RecargoDomicilioPreviewItemModel {
+  id: number;
+  sku: string;
+  nombre: string;
+  categoriaNombre: string;
+  esEspecialHoy: boolean;
+  precioBase: number;
+  precioDomicilio: number;
+  recargoUnitario: number;
+}
+
 export interface MenuDataModel {
   cajaAbierta: boolean;
   cajaSesionId: number | null;
   habilitarMesas: boolean;
   habilitarDelivery?: boolean;
+  recargoDomicilio?: RecargoDomicilioResumenModel | null;
   tipoServicioDefault: TipoServicio;
   categorias: CategoriaModel[];
   platillos: PlatilloModel[];
@@ -421,6 +453,12 @@ export interface ReporteResumenModel {
     utilidadBruta: number;
     margenBrutoPct: number;
     ticketPromedio: number;
+    pendientesCobroCantidad: number;
+    pendientesCobroMonto: number;
+  };
+  porCobrar: {
+    cantidad: number;
+    monto: number;
   };
   porMetodoPago: Record<string, { cantidad: number; total: number }>;
   porTipoServicio: Record<string, { cantidad: number; total: number }>;
@@ -787,6 +825,7 @@ export interface ReporteDomiciliosModel {
     tiempoPromedioEntregaMin: number;
     ingresosTotalesDomicilio: number;
     ingresosEnvioTotal: number;
+    recargoDomicilioTotal: number;
     costoMermasDomicilio: number;
     diferenciaLiquidacionNeta: number;
   };

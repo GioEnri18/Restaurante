@@ -17,6 +17,9 @@ export interface PlatilloPersonalizableMinimo {
   nombre: string;
   categoriaNombre?: string | null;
   precioVenta: number;
+  precioDomicilio?: number | null;
+  precioPapotasDomicilio?: number | null;
+  precioComboDomicilio?: number | null;
   disponible?: boolean;
   receta?: Array<{ ingredienteNombre?: string | null }>;
 }
@@ -117,26 +120,60 @@ export function calcularPrecioBebidaCombo(
 }
 
 /**
+ * Devuelve el precio de catálogo a mostrar según el tipo de entrega, usando exclusivamente
+ * el precio ya calculado por el servidor (`precioDomicilio` cuando aplica).
+ */
+export function obtenerPrecioCatalogoMostrar(
+  platillo: Pick<PlatilloPersonalizableMinimo, 'precioVenta' | 'precioDomicilio'>,
+  usarPrecioDomicilio = false,
+): number {
+  if (
+    usarPrecioDomicilio &&
+    typeof platillo.precioDomicilio === 'number' &&
+    Number.isFinite(platillo.precioDomicilio)
+  ) {
+    return round2(platillo.precioDomicilio);
+  }
+  return round2(platillo.precioVenta);
+}
+
+/**
  * Calcula el precio unitario efectivo de una línea con personalización.
+ * Cuando `usarPrecioDomicilio` es true, prioriza los precios ya calculados por el servidor
+ * (`precioDomicilio`, `precioPapotasDomicilio`, `precioComboDomicilio`) sin duplicar fórmulas.
  */
 export function calcularPrecioUnitarioPersonalizado(
   platillo: PlatilloPersonalizableMinimo,
-  opciones?: { tipoPapas?: TipoPapas | null; esBebidaCombo?: boolean },
+  opciones?: { tipoPapas?: TipoPapas | null; esBebidaCombo?: boolean; usarPrecioDomicilio?: boolean },
 ): number {
-  let precio = round2(platillo.precioVenta);
-
-  if (opciones?.tipoPapas === 'PAPOTAS' && platilloTienePapas(platillo)) {
-    precio = round2(precio + REGLAS_PERSONALIZACION.EXTRA_PAPOTAS_Q);
-  }
+  const usarDom = Boolean(opciones?.usarPrecioDomicilio);
 
   if (opciones?.esBebidaCombo) {
     const tipoBebida = clasificarBebidaCombo(platillo);
     if (tipoBebida) {
-      precio = calcularPrecioBebidaCombo(precio, tipoBebida);
+      if (
+        usarDom &&
+        typeof platillo.precioComboDomicilio === 'number' &&
+        Number.isFinite(platillo.precioComboDomicilio)
+      ) {
+        return round2(platillo.precioComboDomicilio);
+      }
+      return calcularPrecioBebidaCombo(platillo.precioVenta, tipoBebida);
     }
   }
 
-  return precio;
+  if (opciones?.tipoPapas === 'PAPOTAS' && platilloTienePapas(platillo)) {
+    if (
+      usarDom &&
+      typeof platillo.precioPapotasDomicilio === 'number' &&
+      Number.isFinite(platillo.precioPapotasDomicilio)
+    ) {
+      return round2(platillo.precioPapotasDomicilio);
+    }
+    return round2(platillo.precioVenta + REGLAS_PERSONALIZACION.EXTRA_PAPOTAS_Q);
+  }
+
+  return obtenerPrecioCatalogoMostrar(platillo, usarDom);
 }
 
 export function construirLineKey(

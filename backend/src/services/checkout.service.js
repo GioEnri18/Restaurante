@@ -165,20 +165,25 @@ class CheckoutService {
     const permitirEfectivoMenorEnLiquidacion = Boolean(opciones.permitirEfectivoMenorEnLiquidacion);
     const pendienteCobro = Boolean(opciones.pendienteCobro);
 
-    // 1. Validar que exista caja abierta en la sucursal
-    // Bloqueo de la sesión de caja (mismo FOR UPDATE que cerrarCaja): si el cierre se está
-    // ejecutando, la venta espera y luego ve la caja CERRADA; si la venta va primero, el
-    // cierre espera y su arqueo incluye la venta. Ninguna venta queda fuera del cuadre.
-    const cajaAbierta = await CajaSesion.findOne({
-      where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
-      lock: tx.LOCK.UPDATE,
-      transaction: tx,
-    });
+    // 1. Validar que exista caja abierta en la sucursal (solo cuando la venta implica cobro inmediato).
+    // Si pendienteCobro === true (pedido CONTRA_ENTREGA al pasar a preparación/ruta), no exige ni bloquea caja
+    // y guarda cajaSesionId = null hasta que ocurra la liquidación en caja.
+    let cajaAbierta = null;
+    if (!pendienteCobro) {
+      // Bloqueo de la sesión de caja (mismo FOR UPDATE que cerrarCaja): si el cierre se está
+      // ejecutando, la venta espera y luego ve la caja CERRADA; si la venta va primero, el
+      // cierre espera y su arqueo incluye la venta. Ninguna venta queda fuera del cuadre.
+      cajaAbierta = await CajaSesion.findOne({
+        where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
+        lock: tx.LOCK.UPDATE,
+        transaction: tx,
+      });
 
-    if (!cajaAbierta) {
-      throw new BadRequestError(
-        'No se permite vender sin caja abierta. Solicita abrir una sesión de caja primero.',
-      );
+      if (!cajaAbierta) {
+        throw new BadRequestError(
+          'No se permite vender sin caja abierta. Solicita abrir una sesión de caja primero.',
+        );
+      }
     }
 
     // 2. Validar y ocupar mesa si el servicio elegido es MESA
@@ -448,11 +453,14 @@ class CheckoutService {
       : `CMD-${String(sucursalRow.correlativo_comanda).padStart(5, '0')}`;
 
     // 10. Crear Venta + Detalles
+    const fechaCobro = pendienteCobro ? null : new Date();
     const venta = await Venta.create(
       {
         sucursalId: user.sucursalId,
-        cajaSesionId: cajaAbierta.id,
+        cajaSesionId: cajaAbierta?.id ?? null,
         usuarioId: user.id,
+        cobradoPorId: pendienteCobro ? null : user.id,
+        cobradoEn: fechaCobro,
         mesaId: input.tipoServicio === TipoServicio.MESA ? input.mesaId ?? null : null,
         tipoServicio: input.tipoServicio,
         estado: pendienteCobro ? EstadoVenta.PENDIENTE_COBRO : EstadoVenta.COMPLETADA,
@@ -622,11 +630,12 @@ class CheckoutService {
     }
 
     // 15. Auditoría (VENTA_CONFIRMADA + STOCK_NEGATIVO_GENERADO si cruzó >= 0 -> < 0, misma correlacionId)
+    const cajaSesionAuditoriaId = cajaAbierta?.id ?? null;
     await AuditService.registrarEvento(
       {
         user,
         clientMeta,
-        cajaSesionId: cajaAbierta.id,
+        cajaSesionId: cajaSesionAuditoriaId,
         correlacionId,
       },
       {
@@ -658,7 +667,7 @@ class CheckoutService {
         {
           user,
           clientMeta,
-          cajaSesionId: cajaAbierta.id,
+          cajaSesionId: cajaSesionAuditoriaId,
           correlacionId,
         },
         {
@@ -694,7 +703,7 @@ class CheckoutService {
       await AuditService.registrarEvento({
         user,
         clientMeta,
-        cajaSesionId: cajaAbierta.id,
+        cajaSesionId: cajaSesionAuditoriaId,
         aprobadorId: aprobador.id,
         correlacionId,
       }, {
@@ -820,4 +829,4 @@ class CheckoutService {
   }
 }
 
-module.exports = { CheckoutService };
+module.exports = { CheckoutService, calcularHuellaPedido };

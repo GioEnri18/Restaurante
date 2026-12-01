@@ -376,6 +376,7 @@ export const VentasPage: React.FC = () => {
           platillosFiltrados={platillosFiltrados}
           qtyByPlatillo={qtyByPlatillo}
           canCreatePlatillo={isAdminMenu}
+          usarPrecioDomicilio={tipoServicio === 'DELIVERY'}
           onSearchChange={setSearch}
           onSelectCat={setSelectedCat}
           onToggleOnlyAvailable={() => setOnlyAvailable((prev) => !prev)}
@@ -455,6 +456,7 @@ export const VentasPage: React.FC = () => {
       <PersonalizarPlatilloModal
         platillo={platilloPersonalizar}
         catalogo={menu?.platillos ?? []}
+        usarPrecioDomicilio={tipoServicio === 'DELIVERY'}
         onClose={() => setPlatilloPersonalizar(null)}
         onConfirm={handleConfirmarPersonalizacion}
       />
@@ -482,6 +484,7 @@ export const VentasPage: React.FC = () => {
           cajaAbierta={Boolean(menu?.cajaAbierta)}
           items={itemsCobro}
           subtotalPlatillos={totals.total}
+          onPreciosCambiaron={() => void cargarMenu(true)}
           onPedidoCreado={handlePedidoDomicilioCreado}
         />
       )}

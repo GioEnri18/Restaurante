@@ -20,6 +20,7 @@ const {
   Usuario,
 } = require('../src/models');
 const { createApp } = require('../src/app');
+const { PublicPedidosService } = require('../src/services/public-pedidos.service');
 const { ZonasEntregaService } = require('../src/services/zonas-entrega.service');
 const { setCaptchaFetchImpl } = require('../src/shared/services/captcha.service');
 const {
@@ -484,5 +485,170 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
       }),
     );
     assert.equal(rPermitido.status, 201);
+  });
+
+  it('Fase 3: serializa límites concurrentes (teléfono, dirección, global y cruces anti-deadlock) con pg_advisory_xact_lock sin escribir auditoría', async () => {
+    env.PUBLIC_ORDERS_CAPTCHA_PROVIDER = 'none';
+    env.PUBLIC_ORDERS_MIN_FORM_SECONDS = 0;
+    const auditAntes = await AuditoriaLog.count({ where: { sucursalId: sucursal.id } });
+    const tInicio = Date.now();
+
+    // 1. Concurrencia por TELÉFONO: límite 2 pendientes, 6 peticiones simultáneas con claves distintas -> 2 OK, 4 rechazadas (429)
+    env.PUBLIC_ORDERS_MAX_PENDIENTES_POR_TELEFONO = 2;
+    env.PUBLIC_ORDERS_MAX_POR_TELEFONO_DIA = 20;
+    env.PUBLIC_ORDERS_MAX_POR_DIRECCION_DIA = 20;
+    env.PUBLIC_ORDERS_MAX_PENDIENTES_SUCURSAL = 100;
+
+    const resTel = await Promise.allSettled(
+      Array.from({ length: 6 }, (_, idx) =>
+        PublicPedidosService.crearPedidoPublico(
+          construirPayloadPedido({
+            cliente: { nombre: `Concurrente Tel ${idx}`, telefono: '5599-1101', nit: 'CF' },
+            direccion: `Calle Tel Unica ${idx + 1} Zona 10`,
+          }),
+          CLIENT_META,
+        ),
+      ),
+    );
+    const okTel = resTel.filter((r) => r.status === 'fulfilled');
+    const errTel = resTel.filter((r) => r.status === 'rejected');
+    assert.equal(okTel.length, 2, `Deben pasar exactamente 2 por teléfono, pasaron ${okTel.length}`);
+    assert.equal(errTel.length, 4);
+    for (const r of errTel) {
+      assert.equal(r.reason.statusCode, 429);
+      assert.equal(r.reason.code, 'PUBLIC_ORDER_RESTRICTED');
+      assert.equal(r.reason.message, MENSAJE_RECHAZO_ANTI_ABUSO);
+    }
+
+    // 2. Concurrencia por DIRECCIÓN: límite 2/día, 6 teléfonos distintos hacia la misma dirección (variando espacios/mayúsculas) -> 2 OK, 4 rechazadas
+    env.PUBLIC_ORDERS_MAX_PENDIENTES_POR_TELEFONO = 10;
+    env.PUBLIC_ORDERS_MAX_POR_DIRECCION_DIA = 2;
+
+    const variantesDir = [
+      'Avenida Reforma 9-55 Zona 9',
+      '  AVENIDA   REFORMA 9-55   ZONA 9 ',
+      'avenida reforma 9-55 zona 9',
+      'Avenida   Reforma   9-55 Zona 9',
+      '  avenida reforma   9-55 zona 9',
+      'AVENIDA REFORMA 9-55 ZONA 9',
+    ];
+    const resDir = await Promise.allSettled(
+      variantesDir.map((dir, idx) =>
+        PublicPedidosService.crearPedidoPublico(
+          construirPayloadPedido({
+            cliente: { nombre: `Concurrente Dir ${idx}`, telefono: `5599-220${idx}`, nit: 'CF' },
+            direccion: dir,
+          }),
+          CLIENT_META,
+        ),
+      ),
+    );
+    const okDir = resDir.filter((r) => r.status === 'fulfilled');
+    const errDir = resDir.filter((r) => r.status === 'rejected');
+    assert.equal(okDir.length, 2, `Deben pasar exactamente 2 por dirección, pasaron ${okDir.length}`);
+    assert.equal(errDir.length, 4);
+    for (const r of errDir) {
+      assert.equal(r.reason.statusCode, 429);
+      assert.equal(r.reason.message, MENSAJE_RECHAZO_ANTI_ABUSO);
+    }
+
+    // 3. Concurrencia GLOBAL por sucursal: tope = actuales + 3, 7 peticiones simultáneas con teléfonos y direcciones distintos -> 3 OK, 4 rechazadas
+    const pendientesActuales = await PedidoDomicilio.count({
+      where: { sucursalId: sucursal.id, origen: 'WEB', estado: EstadoPedidoDomicilio.NUEVO },
+    });
+    env.PUBLIC_ORDERS_MAX_POR_DIRECCION_DIA = 20;
+    env.PUBLIC_ORDERS_MAX_PENDIENTES_SUCURSAL = pendientesActuales + 3;
+
+    const resGlobal = await Promise.allSettled(
+      Array.from({ length: 7 }, (_, idx) =>
+        PublicPedidosService.crearPedidoPublico(
+          construirPayloadPedido({
+            cliente: { nombre: `Concurrente Global ${idx}`, telefono: `5599-330${idx}`, nit: 'CF' },
+            direccion: `Diagonal Global ${idx + 1} Zona 14`,
+          }),
+          CLIENT_META,
+        ),
+      ),
+    );
+    const okGlobal = resGlobal.filter((r) => r.status === 'fulfilled');
+    const errGlobal = resGlobal.filter((r) => r.status === 'rejected');
+    assert.equal(okGlobal.length, 3, `Deben pasar exactamente 3 por límite global, pasaron ${okGlobal.length}`);
+    assert.equal(errGlobal.length, 4);
+    for (const r of errGlobal) {
+      assert.equal(r.reason.statusCode, 429);
+      assert.equal(r.reason.message, MENSAJE_RECHAZO_ANTI_ABUSO);
+    }
+
+    // 4. Peticiones cruzadas (telA+dirB, telB+dirA, telA+dirA, telB+dirB) + idempotencia concurrente: 0 deadlocks / 0 errores 500
+    env.PUBLIC_ORDERS_MAX_PENDIENTES_SUCURSAL = pendientesActuales + 50;
+    env.PUBLIC_ORDERS_MAX_PENDIENTES_POR_TELEFONO = 1;
+    env.PUBLIC_ORDERS_MAX_POR_DIRECCION_DIA = 2;
+
+    const claveIdempConcurrente = crypto.randomUUID();
+    const payloadIdemp = construirPayloadPedido({
+      idempotencyKey: claveIdempConcurrente,
+      cliente: { nombre: 'Idemp Paralelo', telefono: '5599-4499', nit: 'CF' },
+      direccion: 'Boulevard Idempotente 9-99',
+    });
+
+    const resCruzado = await Promise.allSettled([
+      PublicPedidosService.crearPedidoPublico(payloadIdemp, CLIENT_META),
+      PublicPedidosService.crearPedidoPublico(payloadIdemp, CLIENT_META),
+      PublicPedidosService.crearPedidoPublico(
+        construirPayloadPedido({
+          cliente: { nombre: 'Cruce 1', telefono: '5599-4401', nit: 'CF' },
+          direccion: 'Boulevard Cruzado B 2-02',
+        }),
+        CLIENT_META,
+      ),
+      PublicPedidosService.crearPedidoPublico(
+        construirPayloadPedido({
+          cliente: { nombre: 'Cruce 2', telefono: '5599-4402', nit: 'CF' },
+          direccion: 'Boulevard Cruzado A 1-01',
+        }),
+        CLIENT_META,
+      ),
+      PublicPedidosService.crearPedidoPublico(
+        construirPayloadPedido({
+          cliente: { nombre: 'Cruce 3', telefono: '5599-4402', nit: 'CF' },
+          direccion: 'Boulevard Cruzado B 2-02',
+        }),
+        CLIENT_META,
+      ),
+      PublicPedidosService.crearPedidoPublico(
+        construirPayloadPedido({
+          cliente: { nombre: 'Cruce 4', telefono: '5599-4401', nit: 'CF' },
+          direccion: 'Boulevard Cruzado A 1-01',
+        }),
+        CLIENT_META,
+      ),
+    ]);
+
+    // Incluso con límite=1 por teléfono, las dos llamadas idempotentes paralelas deben devolver el mismo numeroPedido
+    assert.equal(resCruzado[0].status, 'fulfilled');
+    assert.equal(resCruzado[1].status, 'fulfilled');
+    assert.equal(resCruzado[0].value.numeroPedido, resCruzado[1].value.numeroPedido);
+
+    // Ninguna petición cruzada puede fallar por deadlock ni error 500
+    for (const r of resCruzado) {
+      if (r.status === 'rejected') {
+        assert.equal(r.reason.statusCode, 429, `Error inesperado en concurrencia cruzada: ${r.reason?.message}`);
+      }
+    }
+
+    // 5. Garantizar que solo los pedidos aceptados (201) auditan creación y los rechazos (429) escriben 0 filas en auditoria_logs
+    const pedidosUnicosCruzados = new Set(
+      resCruzado.filter((r) => r.status === 'fulfilled').map((r) => r.value.numeroPedido),
+    );
+    const totalPedidosCreados = okTel.length + okDir.length + okGlobal.length + pedidosUnicosCruzados.size;
+    const auditDespues = await AuditoriaLog.count({ where: { sucursalId: sucursal.id } });
+    assert.equal(
+      auditDespues,
+      auditAntes + totalPedidosCreados,
+      'Solo los pedidos aceptados deben auditarse; ningún rechazo concurrente debe escribir en auditoria_logs',
+    );
+
+    const duracionMs = Date.now() - tInicio;
+    assert.ok(duracionMs < 15_000, `La serialización con advisory locks tardó demasiado: ${duracionMs}ms`);
   });
 });

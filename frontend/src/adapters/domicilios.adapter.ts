@@ -256,6 +256,7 @@ export const domiciliosAdapter = {
         tiempoPromedioEntregaMin: Number(k.tiempoPromedioEntregaMin ?? 0),
         ingresosTotalesDomicilio: Number(k.ingresosTotalesDomicilio ?? 0),
         ingresosEnvioTotal: Number(k.ingresosEnvioTotal ?? 0),
+        recargoDomicilioTotal: Number(k.recargoDomicilioTotal ?? 0),
         costoMermasDomicilio: Number(k.costoMermasDomicilio ?? 0),
         diferenciaLiquidacionNeta: Number(k.diferenciaLiquidacionNeta ?? 0),
       },

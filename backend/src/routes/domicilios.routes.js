@@ -69,6 +69,28 @@ const actualizarZonaSchema = crearZonaSchema.partial().refine(
   'Envía al menos un campo para actualizar la zona',
 );
 
+// --- Esquemas Zod: Recargo de precios a domicilio ---
+const recargoDomicilioSchema = z
+  .object({
+    activo: z.boolean(),
+    tipo: z.enum(['PORCENTAJE', 'MONTO_FIJO']),
+    valor: z.number().min(0, 'El valor del recargo no puede ser negativo').max(500),
+    redondeoA: z
+      .number()
+      .refine((v) => [0, 0.25, 0.5, 1].includes(v), 'El paso de redondeo debe ser 0, 0.25, 0.50 o 1.00')
+      .default(0),
+    aplicaAMenusEspeciales: z.boolean().default(true),
+  })
+  .superRefine((data, ctx) => {
+    if (data.tipo === 'PORCENTAJE' && data.valor > 100) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['valor'],
+        message: 'El recargo porcentual no puede superar 100%',
+      });
+    }
+  });
+
 // --- Esquemas Zod: Clientes y Direcciones ---
 const listarClientesQuerySchema = z.object({
   ...paginacionQuery,
@@ -167,6 +189,7 @@ const crearPedidoSchema = z
     direccionEntregaId: idPositivo.optional(),
     direccionNueva: direccionBaseSchema.optional(),
     observaciones: z.string().trim().max(300).optional().nullable(),
+    totalEsperado: z.number().min(0).max(500000).optional().nullable(),
     cortesiaMotivo: z.string().trim().max(250).optional().nullable(),
     autorizacionCortesia: autorizacionSupervisorSchema.optional(),
     items: z
@@ -211,6 +234,25 @@ const router = Router();
 // Todo el módulo vive detrás de la bandera ENABLE_DELIVERY (default false)
 router.use(requireFeature('ENABLE_DELIVERY', 'El módulo de servicio a domicilio no está habilitado'));
 router.use(authenticate);
+
+// --- Recargo de precios a domicilio ---
+router.get(
+  '/recargo',
+  requirePermission('domicilios:ver', 'domicilios:crear', 'domicilios:configurar'),
+  DomiciliosController.obtenerRecargo,
+);
+router.put(
+  '/recargo',
+  requirePermission('domicilios:configurar'),
+  validate(recargoDomicilioSchema),
+  DomiciliosController.actualizarRecargo,
+);
+router.post(
+  '/recargo/previsualizar',
+  requirePermission('domicilios:configurar'),
+  validate(recargoDomicilioSchema),
+  DomiciliosController.previsualizarRecargo,
+);
 
 // --- Zonas de entrega ---
 router.get(

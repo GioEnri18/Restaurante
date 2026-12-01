@@ -147,7 +147,8 @@ class ReportesService {
                     COUNT(*) FILTER (WHERE d.consumo_pendiente) AS "lineasConsumoPendiente"
                 FROM venta_detalles d JOIN ventas v ON v.id = d.venta_id
                 WHERE v.sucursal_id = :sucursalId AND v.estado = 'COMPLETADA'
-                  AND v.created_at BETWEEN :desde AND :hasta`, fechas),
+                  AND COALESCE(v.cobrado_en, v.created_at) >= :desde
+                  AND COALESCE(v.cobrado_en, v.created_at) <= :hasta`, fechas),
             consultar(`WITH meses AS (
                     SELECT mes::date AS inicio, (mes + INTERVAL '1 month - 1 day')::date AS fin
                     FROM generate_series(
@@ -267,7 +268,7 @@ class ReportesService {
     static async obtenerResumen(sucursalId, fechaDesde, fechaHasta) {
         const { desde, hasta, labelDesde, labelHasta } = parseDateRange(fechaDesde, fechaHasta);
         const rango = { sucursalId, desde, hasta };
-        const [totales, porMetodo, porServicio, [anuladas], [mermas], [compras], [inventario]] = await Promise.all([
+        const [totales, porMetodo, porServicio, [anuladas], [porCobrarRow], [mermas], [compras], [inventario]] = await Promise.all([
             consultar(`SELECT COUNT(*) AS cantidad,
                     COALESCE(SUM(total), 0) AS ingresos,
                     COALESCE(SUM(subtotal_sin_iva), 0) AS subtotal,
@@ -276,21 +277,25 @@ class ReportesService {
                     COALESCE(SUM(costo_envio), 0) AS envios
                 FROM ventas
                 WHERE sucursal_id = :sucursalId AND estado = :estado
-                  AND created_at >= :desde AND created_at <= :hasta`, { ...rango, estado: EstadoVenta.COMPLETADA }),
+                  AND COALESCE(cobrado_en, created_at) >= :desde AND COALESCE(cobrado_en, created_at) <= :hasta`, { ...rango, estado: EstadoVenta.COMPLETADA }),
             consultar(`SELECT metodo_pago AS clave, COUNT(*) AS cantidad, SUM(total) AS total
                 FROM ventas
                 WHERE sucursal_id = :sucursalId AND estado = :estado
-                  AND created_at >= :desde AND created_at <= :hasta
+                  AND COALESCE(cobrado_en, created_at) >= :desde AND COALESCE(cobrado_en, created_at) <= :hasta
                 GROUP BY metodo_pago`, { ...rango, estado: EstadoVenta.COMPLETADA }),
             consultar(`SELECT tipo_servicio AS clave, COUNT(*) AS cantidad, SUM(total) AS total
                 FROM ventas
                 WHERE sucursal_id = :sucursalId AND estado = :estado
-                  AND created_at >= :desde AND created_at <= :hasta
+                  AND COALESCE(cobrado_en, created_at) >= :desde AND COALESCE(cobrado_en, created_at) <= :hasta
                 GROUP BY tipo_servicio`, { ...rango, estado: EstadoVenta.COMPLETADA }),
             consultar(`SELECT COUNT(*) AS cnt, COALESCE(SUM(total), 0) AS "sumTotal"
                 FROM ventas
                 WHERE sucursal_id = :sucursalId AND estado = :estado
                   AND created_at >= :desde AND created_at <= :hasta`, { ...rango, estado: EstadoVenta.ANULADA }),
+            // Indicador meramente informativo de facturas PENDIENTE_COBRO aún no liquidadas (NO suma a ingresos)
+            consultar(`SELECT COUNT(*) AS cnt, COALESCE(SUM(total), 0) AS "sumTotal"
+                FROM ventas
+                WHERE sucursal_id = :sucursalId AND estado = :estado`, { sucursalId, estado: EstadoVenta.PENDIENTE_COBRO }),
             consultar(`SELECT COUNT(*) AS cnt, COALESCE(SUM(costo_estimado), 0) AS "sumCosto"
                 FROM mermas
                 WHERE sucursal_id = :sucursalId AND fecha >= :desde AND fecha <= :hasta`, rango),
@@ -322,6 +327,10 @@ class ReportesService {
         const utilidadBruta = round2(subtotalSinIva - costoRecetasTotal - costoMermasTotal);
         const margenBrutoPct = subtotalSinIva > 0 ? round2((utilidadBruta / subtotalSinIva) * 100) : 0;
         const ticketPromedio = cantidadVentas > 0 ? round2(ingresosTotales / cantidadVentas) : 0;
+        const porCobrar = {
+            cantidad: Number(porCobrarRow?.cnt ?? 0),
+            monto: num(porCobrarRow?.sumTotal),
+        };
         return {
             periodo: { fechaDesde: labelDesde, fechaHasta: labelHasta },
             kpis: {
@@ -344,7 +353,10 @@ class ReportesService {
                 utilidadBruta,
                 margenBrutoPct,
                 ticketPromedio,
+                pendientesCobroCantidad: porCobrar.cantidad,
+                pendientesCobroMonto: porCobrar.monto,
             },
+            porCobrar,
             porMetodoPago: agrupar(porMetodo, ['EFECTIVO', 'TARJETA', 'SIN_COBRO']),
             porTipoServicio: agrupar(porServicio, ['MOSTRADOR', 'LLEVAR', 'MESA', 'DELIVERY']),
         };
@@ -353,12 +365,12 @@ class ReportesService {
         const { desde, hasta } = parseDateRange(fechaDesde, fechaHasta);
         const paginacion = rawPage === undefined ? null : parsePagination(rawPage, 15, 15);
         const consulta = `WITH ventas_por_dia AS (
-                SELECT to_char((created_at AT TIME ZONE 'UTC') AT TIME ZONE :zona, 'YYYY-MM-DD') AS fecha,
+                SELECT to_char((COALESCE(cobrado_en, created_at) AT TIME ZONE 'UTC') AT TIME ZONE :zona, 'YYYY-MM-DD') AS fecha,
                     COUNT(*) AS cantidad, SUM(total) AS ingresos, SUM(subtotal_sin_iva) AS ingresos_sin_iva,
                     SUM(costo_total_receta) AS costos
                 FROM ventas
                 WHERE sucursal_id = :sucursalId AND estado = :estado
-                  AND created_at >= :desde AND created_at <= :hasta
+                  AND COALESCE(cobrado_en, created_at) >= :desde AND COALESCE(cobrado_en, created_at) <= :hasta
                 GROUP BY 1
             ), mermas_por_dia AS (
                 SELECT to_char((fecha AT TIME ZONE 'UTC') AT TIME ZONE :zona, 'YYYY-MM-DD') AS fecha,
@@ -409,14 +421,14 @@ class ReportesService {
         const resultado = await consultar(`WITH ranking AS (
             SELECT
                 d.platillo_id AS "platilloId",
-                (array_agg(d.nombre_platillo ORDER BY v.created_at, d.id))[1] AS nombre,
+                (array_agg(d.nombre_platillo ORDER BY COALESCE(v.cobrado_en, v.created_at), d.id))[1] AS nombre,
                 SUM(d.cantidad) AS cantidad,
                 SUM(d.subtotal) AS ingresos,
                 SUM(ROUND(d.costo_unitario_receta * d.cantidad, 2)) AS costo
             FROM venta_detalles d
             JOIN ventas v ON v.id = d.venta_id
             WHERE v.sucursal_id = :sucursalId AND v.estado = :estado
-              AND v.created_at >= :desde AND v.created_at <= :hasta
+              AND COALESCE(v.cobrado_en, v.created_at) >= :desde AND COALESCE(v.cobrado_en, v.created_at) <= :hasta
             GROUP BY d.platillo_id
         )
         ${paginacion ? `SELECT (SELECT COUNT(*) FROM ranking) AS total,
@@ -454,7 +466,7 @@ class ReportesService {
     static async obtenerReporteDomicilios(sucursalId, fechaDesde, fechaHasta) {
         const { desde, hasta, labelDesde, labelHasta } = parseDateRange(fechaDesde, fechaHasta);
         const rango = { sucursalId, desde, hasta };
-        const [[kpisRow], porEstadoRows, porZonaRows, porRepartidorRows, [mermasDom]] = await Promise.all([
+        const [[kpisRow], porEstadoRows, porZonaRows, porRepartidorRows, [mermasDom], [recargoRow]] = await Promise.all([
             consultar(`SELECT
                 COUNT(*)::int AS "totalPedidos",
                 COUNT(*) FILTER (WHERE estado = 'ENTREGADO')::int AS "entregados",
@@ -512,6 +524,14 @@ class ReportesService {
               WHERE sucursal_id = :sucursalId
                 AND pedido_domicilio_id IS NOT NULL
                 AND fecha >= :desde AND fecha <= :hasta`, rango),
+            consultar(`SELECT
+                COALESCE(SUM(COALESCE(d.recargo_unitario, 0) * GREATEST(d.cantidad - COALESCE(d.cantidad_cortesia, 0), 0)), 0) AS "recargoTotal"
+              FROM pedido_domicilio_detalles d
+              JOIN pedidos_domicilio p ON p.id = d.pedido_domicilio_id
+              WHERE p.sucursal_id = :sucursalId
+                AND p.created_at >= :desde AND p.created_at <= :hasta
+                AND (p.modalidad_pago = 'PREPAGADO' AND p.venta_id IS NOT NULL OR p.liquidado_en IS NOT NULL)
+                AND p.estado NOT IN ('CANCELADO', 'FALLIDO')`, rango),
         ]);
         const totalPedidos = Number(kpisRow?.totalPedidos ?? 0);
         const entregados = Number(kpisRow?.entregados ?? 0);
@@ -533,6 +553,7 @@ class ReportesService {
                 tiempoPromedioEntregaMin: Number(kpisRow?.tiempoPromedioMin ?? 0),
                 ingresosTotalesDomicilio: num(kpisRow?.ingresosTotales),
                 ingresosEnvioTotal: num(kpisRow?.ingresosEnvio),
+                recargoDomicilioTotal: num(recargoRow?.recargoTotal),
                 costoMermasDomicilio: num(mermasDom?.costoMermas),
                 diferenciaLiquidacionNeta: num(kpisRow?.diferenciaLiquidacionNeta),
             },
@@ -602,6 +623,7 @@ class ReportesService {
             doc.text(`• Facturas anuladas: ${k.cantidadAnuladas}   |   Total anulado: ${q(k.totalAnulado)}`);
             doc.text(`• Ingresos totales (IVA incluido): ${q(k.ingresosTotales)}   (Base: ${q(k.subtotalSinIva)} | IVA 12%: ${q(k.ivaTotal)})`);
             if (k.ingresosEnvioDomicilio > 0) doc.text(`• Ingresos por envío a domicilio incluidos: ${q(k.ingresosEnvioDomicilio)}`);
+            if ((resumen.porCobrar?.cantidad ?? 0) > 0) doc.text(`• Por cobrar (domicilios facturados pendientes, informativo): ${resumen.porCobrar.cantidad} venta(s) por ${q(resumen.porCobrar.monto)}`);
             doc.text(`• Costo por recetas vendidas: ${q(k.costoRecetasTotal)}   |   Costo por mermas: ${q(k.costoMermasTotal)}`);
             doc.text(`• Ganancia antes de salarios y otros gastos: ${q(k.utilidadBruta)}   |   Margen: ${k.margenBrutoPct.toFixed(2)}%`);
             doc.text(`• Compras del período: ${q(k.totalCompras)}   |   Inventario actual al costo: ${q(k.valorInventarioActual)}`);
@@ -658,6 +680,8 @@ class ReportesService {
             { indicador: 'Total Anulado (GTQ)', valor: resumen.kpis.totalAnulado },
             { indicador: 'Ingresos Totales (GTQ)', valor: resumen.kpis.ingresosTotales },
             { indicador: 'Ingresos por Envío a Domicilio (GTQ)', valor: resumen.kpis.ingresosEnvioDomicilio },
+            { indicador: 'Por cobrar informativo (cantidad)', valor: resumen.porCobrar?.cantidad ?? 0 },
+            { indicador: 'Por cobrar informativo (GTQ)', valor: resumen.porCobrar?.monto ?? 0 },
             { indicador: 'Base Imponible sin IVA (GTQ)', valor: resumen.kpis.subtotalSinIva },
             { indicador: 'IVA 12% Incluido (GTQ)', valor: resumen.kpis.ivaTotal },
             { indicador: 'Costo por Recetas (GTQ)', valor: resumen.kpis.costoRecetasTotal },

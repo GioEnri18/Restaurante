@@ -183,11 +183,36 @@ PedidoDomicilioDetalle.init(
     nombrePlatillo: { type: DataTypes.STRING(120), allowNull: false, field: 'nombre_platillo' },
     cantidad: { type: DataTypes.INTEGER, allowNull: false },
     cantidadCortesia: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0, field: 'cantidad_cortesia' },
+    precioBaseUnitario: { type: DataTypes.DECIMAL(10, 2), allowNull: true, field: 'precio_base_unitario' },
+    recargoUnitario: { type: DataTypes.DECIMAL(10, 2), allowNull: true, field: 'recargo_unitario' },
     precioUnitario: { type: DataTypes.DECIMAL(10, 2), allowNull: false, field: 'precio_unitario' },
     subtotal: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
     notas: { type: DataTypes.STRING(250), allowNull: true },
   },
   { sequelize, tableName: 'pedido_domicilio_detalles', timestamps: false },
+);
+
+// ==================== RECARGO_DOMICILIO ====================
+// Configuración única por sucursal del recargo aplicable únicamente a pedidos tipo DELIVERY
+class RecargoDomicilio extends Model { }
+RecargoDomicilio.init(
+  {
+    id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+    sucursalId: { type: DataTypes.INTEGER, allowNull: false, unique: true, field: 'sucursal_id' },
+    activo: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    tipo: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'PORCENTAJE' },
+    valor: { type: DataTypes.DECIMAL(8, 2), allowNull: false, defaultValue: 0 },
+    redondeoA: { type: DataTypes.DECIMAL(4, 2), allowNull: false, defaultValue: 0, field: 'redondeo_a' },
+    aplicaAMenusEspeciales: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+      field: 'aplica_a_menus_especiales',
+    },
+    updatedById: { type: DataTypes.INTEGER, allowNull: true, field: 'updated_by_id' },
+    updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW, field: 'updated_at' },
+  },
+  { sequelize, tableName: 'recargos_domicilio', timestamps: false },
 );
 
 // ==================== PEDIDO_DOMICILIO_HISTORIAL (APPEND-ONLY) ====================
@@ -213,4 +238,5 @@ module.exports = {
   PedidoDomicilio,
   PedidoDomicilioDetalle,
   PedidoDomicilioHistorial,
+  RecargoDomicilio,
 };

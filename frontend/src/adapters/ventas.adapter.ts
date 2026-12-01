@@ -81,6 +81,9 @@ interface RawPlatilloJson {
   imagenUrl?: string | null;
   precioVenta?: number | string;
   precioRegular?: number | string;
+  precioDomicilio?: number | string | null;
+  precioPapotasDomicilio?: number | string | null;
+  precioComboDomicilio?: number | string | null;
   esEspecialHoy?: boolean;
   costoReceta?: number | string;
   disponible?: boolean;
@@ -107,12 +110,21 @@ interface RawMenuEspecialActivoJson {
   platillosIds?: unknown[];
 }
 
+interface RawRecargoDomicilioResumenJson {
+  activo?: boolean;
+  tipo?: string;
+  valor?: number | string;
+  redondeoA?: number | string;
+  aplicaAMenusEspeciales?: boolean;
+}
+
 /** Respuesta JSON cruda de /api/v1/ventas/menu. */
 interface RawMenuDataJson {
   cajaAbierta?: boolean;
   cajaSesionId?: number | string | null;
   habilitarMesas?: boolean;
   habilitarDelivery?: boolean;
+  recargoDomicilio?: RawRecargoDomicilioResumenJson | null;
   tipoServicioDefault?: string;
   categorias?: unknown[];
   platillos?: unknown[];
@@ -323,11 +335,25 @@ export const ventasAdapter = {
       ? asRecord<RawMenuEspecialActivoJson>(data.menuEspecialActivo)
       : null;
 
+    const recargoRaw =
+      data.recargoDomicilio && typeof data.recargoDomicilio === 'object'
+        ? asRecord<RawRecargoDomicilioResumenJson>(data.recargoDomicilio)
+        : null;
+
     return {
       cajaAbierta: Boolean(data.cajaAbierta),
       cajaSesionId: data.cajaSesionId ? Number(data.cajaSesionId) : null,
       habilitarMesas: Boolean(data.habilitarMesas),
       habilitarDelivery: Boolean(data.habilitarDelivery),
+      recargoDomicilio: recargoRaw
+        ? {
+            activo: Boolean(recargoRaw.activo),
+            tipo: recargoRaw.tipo === 'MONTO_FIJO' ? 'MONTO_FIJO' : 'PORCENTAJE',
+            valor: Number(recargoRaw.valor ?? 0),
+            redondeoA: Number(recargoRaw.redondeoA ?? 0),
+            aplicaAMenusEspeciales: Boolean(recargoRaw.aplicaAMenusEspeciales ?? true),
+          }
+        : null,
       tipoServicioDefault: toTipoServicio(data.tipoServicioDefault, 'MOSTRADOR'),
       categorias: asArray<unknown>(data.categorias).map((item) => {
         const c = asRecord<RawCategoriaJson>(item);
@@ -350,6 +376,18 @@ export const ventasAdapter = {
           imagenUrl: p.imagenUrl ?? null,
           precioVenta: Number(p.precioVenta ?? 0),
           precioRegular: Number(p.precioRegular ?? p.precioVenta ?? 0),
+          precioDomicilio:
+            p.precioDomicilio !== undefined && p.precioDomicilio !== null
+              ? Number(p.precioDomicilio)
+              : null,
+          precioPapotasDomicilio:
+            p.precioPapotasDomicilio !== undefined && p.precioPapotasDomicilio !== null
+              ? Number(p.precioPapotasDomicilio)
+              : null,
+          precioComboDomicilio:
+            p.precioComboDomicilio !== undefined && p.precioComboDomicilio !== null
+              ? Number(p.precioComboDomicilio)
+              : null,
           esEspecialHoy: Boolean(p.esEspecialHoy),
           costoReceta: Number(p.costoReceta ?? 0),
           disponible: Boolean(p.disponible),

@@ -90,4 +90,26 @@ describe('useCartStore (carrito POS + sessionStorage sin PII ni precios)', () =>
     expect(items).toHaveLength(1);
     expect(items[0].platillo.precioVenta).toBe(48);
   });
+
+  it('aplica precioDomicilio calculado por servidor únicamente cuando tipoServicio === DELIVERY', () => {
+    const platillo = crearPlatillo({
+      id: 9,
+      nombre: 'Alitas con papas',
+      precioVenta: 80,
+      precioDomicilio: 88,
+      precioPapotasDomicilio: 94.5,
+    });
+
+    useCartStore.getState().setTipoServicio('MOSTRADOR');
+    useCartStore.getState().addItem(platillo);
+    expect(useCartStore.getState().getTotals().total).toBe(80);
+
+    // Cambiar a DELIVERY actualiza automáticamente el precio del carrito al valor del servidor
+    useCartStore.getState().setTipoServicio('DELIVERY');
+    expect(useCartStore.getState().getTotals().total).toBe(88);
+
+    // Volver a LLEVAR regresa al precio base sin recargo
+    useCartStore.getState().setTipoServicio('LLEVAR');
+    expect(useCartStore.getState().getTotals().total).toBe(80);
+  });
 });

@@ -13,7 +13,7 @@ import {
   ZonaEntregaModel,
 } from '../../../models';
 import { domiciliosService } from '../../../services/domicilios.service';
-import { isAbortError } from '../../../services/httpClient';
+import { ApiError, isAbortError } from '../../../services/httpClient';
 import { calcularIvaIncluido, formatCurrency } from '../../../utils/formatters';
 import { Alert } from '../common/Alert';
 import { Field } from '../common/Field';
@@ -26,6 +26,7 @@ interface DomicilioCobroModalProps {
   cajaAbierta: boolean;
   items: CartItemModel[];
   subtotalPlatillos: number;
+  onPreciosCambiaron?: () => Promise<void> | void;
   onPedidoCreado: (resultado: {
     pedido: PedidoDomicilioModel;
     ticket?: TicketImprimibleModel;
@@ -45,6 +46,7 @@ export const DomicilioCobroModal: React.FC<DomicilioCobroModalProps> = ({
   cajaAbierta,
   items,
   subtotalPlatillos,
+  onPreciosCambiaron,
   onPedidoCreado,
 }) => {
 
@@ -285,6 +287,7 @@ export const DomicilioCobroModal: React.FC<DomicilioCobroModalProps> = ({
               },
             }),
         observaciones: observaciones.trim() || null,
+        totalEsperado: totalFinal,
         ...(modalidadPago === 'PREPAGADO' && tieneCortesia
           ? {
               cortesiaMotivo: motivoCortesia.trim(),
@@ -307,7 +310,19 @@ export const DomicilioCobroModal: React.FC<DomicilioCobroModalProps> = ({
         advertenciasStock: res.advertenciasStock,
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo registrar el pedido a domicilio');
+      if (err instanceof ApiError && err.code === 'PRECIOS_CAMBIARON') {
+        const det = err.details as { totalActual?: number } | undefined;
+        const nuevoTotalTxt =
+          typeof det?.totalActual === 'number'
+            ? ` Nuevo total vigente: ${formatCurrency(det.totalActual)}.`
+            : '';
+        setError(
+          `Los precios se actualizaron mientras preparabas el pedido.${nuevoTotalTxt} Se refrescó el menú; revisa el total y vuelve a confirmar.`,
+        );
+        await onPreciosCambiaron?.();
+      } else {
+        setError(err instanceof Error ? err.message : 'No se pudo registrar el pedido a domicilio');
+      }
     } finally {
       setSubmitting(false);
     }

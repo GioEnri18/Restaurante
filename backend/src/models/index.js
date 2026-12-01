@@ -9,6 +9,7 @@ const {
   PedidoDomicilio,
   PedidoDomicilioDetalle,
   PedidoDomicilioHistorial,
+  RecargoDomicilio,
   ZonaEntrega,
 } = require('./domicilios.models');
 // --- Seguridad & RBAC ---
@@ -57,6 +58,7 @@ CajaMovimiento.belongsTo(CajaSesion, { foreignKey: 'cajaSesionId', as: 'cajaSesi
 CajaMovimiento.belongsTo(Usuario, { foreignKey: 'usuarioId', as: 'usuario' });
 Venta.belongsTo(Sucursal, { foreignKey: 'sucursalId', as: 'sucursal' });
 Venta.belongsTo(Usuario, { foreignKey: 'usuarioId', as: 'usuario' });
+Venta.belongsTo(Usuario, { foreignKey: 'cobradoPorId', as: 'cobradoPor' });
 Venta.belongsTo(Mesa, { foreignKey: 'mesaId', as: 'mesa' });
 Venta.belongsTo(CajaSesion, { foreignKey: 'cajaSesionId', as: 'cajaSesion' });
 Venta.hasMany(VentaDetalle, { foreignKey: 'ventaId', as: 'detalles' });
@@ -102,6 +104,9 @@ PedidoDomicilioHistorial.belongsTo(PedidoDomicilio, { foreignKey: 'pedidoDomicil
 PedidoDomicilioHistorial.belongsTo(Usuario, { foreignKey: 'usuarioId', as: 'usuario' });
 PedidoDomicilio.hasMany(Merma, { foreignKey: 'pedidoDomicilioId', as: 'mermas' });
 Merma.belongsTo(PedidoDomicilio, { foreignKey: 'pedidoDomicilioId', as: 'pedidoDomicilio' });
+Sucursal.hasOne(RecargoDomicilio, { foreignKey: 'sucursalId', as: 'recargoDomicilio' });
+RecargoDomicilio.belongsTo(Sucursal, { foreignKey: 'sucursalId', as: 'sucursal' });
+RecargoDomicilio.belongsTo(Usuario, { foreignKey: 'updatedById', as: 'actualizadoPor' });
 
 module.exports = {
   ...require('./enums'),
@@ -137,4 +142,5 @@ module.exports = {
   PedidoDomicilio,
   PedidoDomicilioDetalle,
   PedidoDomicilioHistorial,
+  RecargoDomicilio,
 };

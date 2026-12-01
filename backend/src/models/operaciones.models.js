@@ -46,8 +46,10 @@ class Venta extends Model {
 Venta.init({
     id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
     sucursalId: { type: DataTypes.INTEGER, allowNull: false, field: 'sucursal_id' },
-    cajaSesionId: { type: DataTypes.INTEGER, allowNull: false, field: 'caja_sesion_id' },
+    cajaSesionId: { type: DataTypes.INTEGER, allowNull: true, field: 'caja_sesion_id' },
     usuarioId: { type: DataTypes.INTEGER, allowNull: false, field: 'usuario_id' },
+    cobradoPorId: { type: DataTypes.INTEGER, allowNull: true, field: 'cobrado_por_id' },
+    cobradoEn: { type: DataTypes.DATE, allowNull: true, field: 'cobrado_en' },
     mesaId: { type: DataTypes.INTEGER, allowNull: true, field: 'mesa_id' },
     tipoServicio: { type: DataTypes.STRING(20), allowNull: false, defaultValue: TipoServicio.MOSTRADOR, field: 'tipo_servicio' },
     estado: { type: DataTypes.STRING(20), allowNull: false, defaultValue: EstadoVenta.COMPLETADA },

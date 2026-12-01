@@ -1,6 +1,11 @@
 import { env } from '../config/env';
-import { EstadoPedidoDomicilio, TipoEntregaPedido, TipoPapas } from '../models';
-import { buildQueryString } from './httpClient';
+import {
+  EstadoPedidoDomicilio,
+  RecargoDomicilioResumenModel,
+  TipoEntregaPedido,
+  TipoPapas,
+} from '../models';
+import { ApiError, buildQueryString } from './httpClient';
 
 export interface SucursalPublicaModel {
   id?: number;
@@ -25,6 +30,9 @@ export interface PlatilloPublicoModel {
   descripcion: string | null;
   imagenUrl: string | null;
   precioVenta: number;
+  precioDomicilio?: number | null;
+  precioPapotasDomicilio?: number | null;
+  precioComboDomicilio?: number | null;
   esEspecialHoy: boolean;
 }
 
@@ -39,6 +47,7 @@ export interface ZonaPublicaModel {
 
 export interface MenuPublicoModel {
   sucursal: SucursalPublicaModel;
+  recargoDomicilio?: RecargoDomicilioResumenModel;
   menuEspecialActivo: { nombre: string; descripcion: string | null } | null;
   categorias: CategoriaPublicaModel[];
   platillos: PlatilloPublicoModel[];
@@ -54,6 +63,7 @@ export interface CrearPedidoPublicoPayload {
   referencia?: string | null;
   metodoPagoEsperado: 'EFECTIVO' | 'TARJETA';
   montoConQuePaga?: number | null;
+  totalEsperado?: number | null;
   observaciones?: string | null;
   empresaWeb?: string | null;
   formIniciadoEn?: number | null;
@@ -89,7 +99,7 @@ export interface PedidoPublicoSeguimientoModel {
   costoEnvio: number;
   total: number;
   observaciones: string | null;
-  motivoCierre: string | null;
+  mensajeCierre: string | null;
   createdAt: string;
   updatedAt: string;
   entregadoEn: string | null;
@@ -129,7 +139,12 @@ async function publicRequest<T>(
       payload?.error?.message ||
       payload?.message ||
       `No se pudo completar la operación (HTTP ${res.status})`;
-    throw new Error(mensaje);
+    throw new ApiError(
+      mensaje,
+      res.status,
+      payload?.error?.code || 'HTTP_ERROR',
+      payload?.error?.details,
+    );
   }
   return payload.data as T;
 }

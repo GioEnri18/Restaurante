@@ -1,6 +1,6 @@
 %% ============================================================================
 %% CONTEXTO DE LA ARQUITECTURA — SISTEMA POS RESTAURANTE (GUATEMALA)
-%% Actualizado: 2026-11-25
+%% Actualizado: 2026-12-01
 %% Repositorio destino: https://github.com/GioEnri18/Restaurante.git
 %% ============================================================================
 %%
@@ -9,7 +9,8 @@
 %%   INCLUIDO en el precio del menú (fórmula legal: base = total / 1.12).
 %% - Servicio actual: MOSTRADOR y PARA LLEVAR por defecto; MESAS controlado por
 %%   ENABLE_TABLE_SERVICE / VITE_ENABLE_TABLE_SERVICE=false; SERVICIO A DOMICILIO
-%%   integral controlado por ENABLE_DELIVERY / VITE_ENABLE_DELIVERY=false
+%%   integral controlado por ENABLE_DELIVERY / VITE_ENABLE_DELIVERY=false y
+%%   portal público controlado por ENABLE_PUBLIC_ORDERS / VITE_ENABLE_PUBLIC_ORDERS=false
 %%   (datos_delivery_json se conserva como legado sin uso en el flujo nuevo).
 %% - Base de datos: PostgreSQL 16 (Docker Compose) + Sequelize 6 (CommonJS)
 %%   con migraciones SQL versionadas en backend/src/database/migrations/ y
@@ -20,9 +21,26 @@
 %%   protección CSRF (X-Requested-With + Origin) + bloqueo temporal por intentos
 %%   fallidos + revocación por token_version + permisos cacheados con invalidación.
 %% - Conversión de unidades centralizada: UnitConversionService (1 lb = 16 oz).
-%% - Transacción atómica de venta: valida caja abierta -> venta -> factura ->
-%%   comanda -> movimiento de caja -> descuento de inventario por receta ->
-%%   auditoría inmutable en una sola transacción Sequelize.
+%% - Transacción atómica de venta:
+%%   * Ventas inmediatas (MOSTRADOR/LLEVAR/MESA/PREPAGADO): bloquea caja abierta
+%%     FOR UPDATE -> venta (cobrado_en, cobrado_por_id) -> factura -> comanda ->
+%%     movimiento de caja -> descuento de inventario por receta -> auditoría.
+%%   * Pedidos CONTRA_ENTREGA (PENDIENTE_COBRO): facturan al iniciar preparación
+%%     o despacho con ventas.caja_sesion_id = NULL (CHECK en BD), descontando
+%%     inventario sin exigir caja abierta; su anulación vía pedido domicilio
+%%     tampoco exige caja abierta. Al liquidarse en caja, cobrarFacturaPendiente
+%%     asigna caja_sesion_id, cobrado_en y cobrado_por_id preservando usuario_id.
+%%   * Reportes financieros filtran ventas COMPLETADA por COALESCE(cobrado_en, created_at)
+%%     (índice de expresión idx_ventas_sucursal_estado_cobrado_en) y exponen porCobrar.
+%% - Portal público y recargo a domicilio:
+%%   * Anti-abuso serializado con pg_advisory_xact_lock en orden fijo
+%%     (global -> teléfono -> dirección) y 0 escrituras en auditoria_logs por rechazos.
+%%   * Seguimiento público devuelve mensajeCierre genérico (sin motivoCierre interno)
+%%     y oculta observaciones/notas de detalle si origen !== 'WEB'.
+%%   * Recargo configurable por sucursal en recargos_domicilio (PORCENTAJE o MONTO_FIJO,
+%%     redondeo opcional, interruptor menús especiales), aplicado exclusivamente a
+%%     tipoEntrega = DELIVERY en servidor; validación opcional totalEsperado -> 409
+%%     PRECIOS_CAMBIARON fuera de las huellas de idempotencia.
 %% - Auditoría de investigación (APPEND-ONLY):
 %%   * Triggers bloquean UPDATE/DELETE/TRUNCATE; pos_app_rol solo SELECT/INSERT.
 %%   * Columnas de contexto: actor_rol_codigo, aprobador_id, caja_sesion_id,
@@ -34,20 +52,23 @@
 %%   * Aislamiento estricto de nómina (GESTION_NOMINA solo ADMIN).
 %%
 %% 2. ARQUITECTURA DE CARPETAS
-%% - Backend (backend/src/): MVC + Servicio por 10 dominios (JavaScript CommonJS)
+%% - Backend (backend/src/): MVC + Servicio por 10 dominios + portal público (JS CommonJS)
 %%   (auth, ventas, facturas, inventario, mermas, caja, reportes, auditoria,
-%%   accesos, domicilios) + servicios compartidos (audit.service.js, auditoriaSeveridad.js,
-%%   auditoriaFiltros.js, privacidadDomicilio.js, unitConversion.service.js, dates.js, tax.js).
+%%   accesos, domicilios, public) + servicios/utils compartidos (audit.service.js,
+%%   auditoriaSeveridad.js, auditoriaFiltros.js, privacidadDomicilio.js,
+%%   public-orders-guard.service.js, recargoDomicilio.js, recargo-domicilio.service.js,
+%%   unitConversion.service.js, dates.js, tax.js).
 %% - Frontend (frontend/src/): React 19 + TypeScript estricto + Tailwind + Zustand
-%%   * config/env.ts       -> Variables VITE_* tipadas (incluye VITE_ENABLE_DELIVERY)
+%%   * config/env.ts       -> Variables VITE_* tipadas (VITE_ENABLE_DELIVERY/PUBLIC_ORDERS)
 %%   * models/index.ts     -> Modelos de dominio estrictos (sin any)
 %%   * adapters/           -> Traducción exclusiva JSON API <-> modelos UI
 %%   * services/           -> Cliente HTTP (cookie httpOnly) y servicios por dominio
 %%   * store/              -> Estado global Zustand (auth.store.ts, cart.store.ts sin PII)
 %%   * ui/components/      -> common/, layout/, print/ (80mm + ticket entrega), ventas/,
-%%                            domicilios/ (LiquidarPedidoModal, ZonasEntregaPanel),
+%%                            domicilios/ (DomiciliosBell, LiquidarPedidoModal,
+%%                            ZonasEntregaPanel, RecargoDomicilioPanel, ClientesWebPanel),
 %%                            caja/, inventario/, auditoria/
-%%   * ui/pages/           -> 11 vistas protegidas por RBAC (incluye DomiciliosPage lazy)
+%%   * ui/pages/           -> Vistas protegidas por RBAC + PedirPublicoPage (/pedir)
 %%
 %% 3. ROLES Y PERMISOS CONFIGURABLES (RBAC EN BD)
 %% - ADMIN      -> Control total + Accesos + Menús Especiales + Nómina + Domicilios (8 permisos)
@@ -60,10 +81,10 @@
 
 flowchart TD
     subgraph FRONTEND["Frontend POS (React 19 + TypeScript + Tailwind + Zustand)"]
-        ENVF["config/env.ts (.env VITE_* + VITE_ENABLE_DELIVERY)"]
-        UI["ui/pages (11 vistas) + ui/components/<dominio>\n(Ventas, Domicilios/Mis Entregas, Caja, Reportes, Auditoría)"]
+        ENVF["config/env.ts (.env VITE_* + VITE_ENABLE_DELIVERY/PUBLIC_ORDERS)"]
+        UI["ui/pages (POS + PedirPublico) + ui/components/<dominio>\n(Ventas, Domicilios/Recargo/Mis Entregas, Caja, Reportes, Auditoría)"]
         STORE["store/ (auth.store + cart.store sin PII · Zustand)"]
-        SERVICES["services/ (httpClient cookie httpOnly + 10 servicios HTTP)"]
+        SERVICES["services/ (httpClient cookie httpOnly + servicios por dominio y público)"]
         ADAPTERS["adapters/ (Traducción estricta JSON <-> Models sin any)"]
         MODELS["models/index.ts"]
 
@@ -77,18 +98,18 @@ flowchart TD
     end
 
     subgraph BACKEND["Backend API REST (/api/v1 · Node.js 22 JS + Express 4 + Sequelize 6)"]
-        ENVB["config/env.js (Zod .env + umbrales AUDIT_*)"]
+        ENVB["config/env.js (Zod .env + umbrales AUDIT_* + límites PUBLIC_ORDERS_*)"]
         MW["Middlewares: JWT cookie httpOnly + CSRF + RBAC permisosCache + featureFlag + Zod + rateLimit"]
-        MODS["10 Módulos MVC+Service: auth, ventas, facturas, inventario, mermas, caja, reportes, auditoria, accesos, domicilios"]
-        SHARED["Transversales: AuditService (redacción PII + correlación), auditoriaSeveridad, privacidadDomicilio, UnitConversionService"]
+        MODS["Módulos MVC+Service: auth, ventas, facturas, inventario, mermas, caja, reportes, auditoria, accesos, domicilios, public"]
+        SHARED["Transversales: AuditService (redacción PII + correlación), auditoriaSeveridad, privacidadDomicilio, publicOrdersGuard (pg_advisory_xact_lock), recargoDomicilio, UnitConversionService"]
 
         ENVB --> MW
         MW --> MODS
         MODS --> SHARED
     end
 
-    subgraph DATABASE["Base de Datos (PostgreSQL 16 · pos_app_rol mínimo privilegio · 31 modelos)"]
-        PG[("Tablas Multi-Sucursal (sucursal_id)\nMigraciones SQL versionadas\nauditoria_logs y pedido_domicilio_historial APPEND-ONLY")]
+    subgraph DATABASE["Base de Datos (PostgreSQL 16 · pos_app_rol mínimo privilegio · 32 modelos)"]
+        PG[("Tablas Multi-Sucursal (sucursal_id)\nMigraciones SQL versionadas (incluye recargos_domicilio y cobrado_en)\nauditoria_logs y pedido_domicilio_historial APPEND-ONLY")]
     end
 
     subgraph ROLES["Roles Configurables (RBAC)"]
