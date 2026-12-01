@@ -206,13 +206,13 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
     render(<MemoryRouter><DomiciliosBell /></MemoryRouter>);
     await screen.findByRole('button', { name: 'Pedidos disponibles para repartir (1)' });
     expect(sonido).toHaveBeenCalledOnce();
-    expect(repetir).toHaveBeenCalledWith(expect.any(Function), 2_000);
+    expect(repetir).toHaveBeenCalledWith(expect.any(Function), 500);
     expect(listarCaja).not.toHaveBeenCalled();
     window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
     await screen.findByRole('button', { name: 'Pedidos disponibles para repartir (0)' });
   });
 
-  it('sigue sonando cada 4 segundos mientras hay pedidos sin aceptar y se detiene al aceptarlos', async () => {
+  it('sigue sonando cada medio segundo mientras hay pedidos sin aceptar y se detiene al aceptarlos', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const spySonido = vi.spyOn(soundUtil, 'reproducirCampanaOrden').mockReturnValue(true);
@@ -243,9 +243,9 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
         expect(spySonido).toHaveBeenCalledTimes(1);
       });
 
-      // Sigue sonando mientras el cajero no la acepta (4s y 8s)
-      await vi.advanceTimersByTimeAsync(8100);
-      expect(spySonido.mock.calls.length).toBeGreaterThanOrEqual(3);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(spySonido).toHaveBeenCalledTimes(3);
+      expect(spyListar).toHaveBeenCalledOnce();
 
       // El cajero acepta el pedido en /domicilios -> se dispara el evento y desaparece de NUEVO
       window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));

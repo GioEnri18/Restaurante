@@ -24,8 +24,7 @@ import {
 } from '../../../utils/notificationSound';
 
 const POLL_MS = 10_000;
-const RING_INTERVAL_MS = 4_000;
-const RING_REPARTIDOR_MS = 2_000;
+const RING_INTERVAL_MS = 500;
 const SOUND_STORAGE_KEY = 'pos_gt_domicilios_bell_sound_v1';
 const PrintTicketsModal = React.lazy(() => import('../print/PrintTicketsModal').then((m) => ({ default: m.PrintTicketsModal })));
 export const DOMICILIOS_UPDATED_EVENT = 'pos:domicilios-updated';
@@ -131,19 +130,18 @@ export const DomiciliosBell: React.FC = () => {
 
   const tienePendientes = cantidad > 0;
 
-  // Repite el aviso mientras haya pedidos pendientes para el rol actual.
   useEffect(() => {
     if (!habilitado || !sonidoActivo || !tienePendientes) return;
 
     reproducirCampanaOrden();
     const ringTimer = window.setInterval(() => {
       reproducirCampanaOrden();
-    }, esRepartidor ? RING_REPARTIDOR_MS : RING_INTERVAL_MS);
+    }, RING_INTERVAL_MS);
 
     return () => {
       window.clearInterval(ringTimer);
     };
-  }, [habilitado, sonidoActivo, tienePendientes, esRepartidor]);
+  }, [habilitado, sonidoActivo, tienePendientes]);
 
   // Cerrar desplegable al hacer clic fuera o presionar Escape
   useEffect(() => {

@@ -43,11 +43,11 @@ export function reproducirCampanaOrden(): boolean {
     }
 
     const ahora = ctx.currentTime;
-    // Doble toque cálido y amigable (campana musical de bienvenida)
+    // El acorde termina antes de la siguiente repetición de la campana (500 ms).
     const campanadas = [
-      { freq: 783.99, inicio: 0.0, duracion: 0.42, volumen: 0.2 }, // Sol5
-      { freq: 1046.5, inicio: 0.14, duracion: 0.52, volumen: 0.24 }, // Do6
-      { freq: 1318.51, inicio: 0.28, duracion: 0.65, volumen: 0.2 }, // Mi6
+      { freq: 783.99, inicio: 0, duracion: 0.17, volumen: 0.2 }, // Sol5
+      { freq: 1046.5, inicio: 0.07, duracion: 0.21, volumen: 0.24 }, // Do6
+      { freq: 1318.51, inicio: 0.14, duracion: 0.26, volumen: 0.2 }, // Mi6
     ];
 
     for (const c of campanadas) {
