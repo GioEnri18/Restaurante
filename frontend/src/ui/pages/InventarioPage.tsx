@@ -54,7 +54,7 @@ import {
 import { ProveedoresGrid } from '../components/inventario/ProveedoresGrid';
 import { RecetasPreciosGrid } from '../components/inventario/RecetasPreciosGrid';
 import { MermasPorIngredientePanel } from '../components/inventario/MermasPorIngredientePanel';
-import { ResumenIngredientePanel } from '../components/inventario/ResumenIngredientePanel';
+import { BalanceProductosPanel } from '../components/inventario/BalanceProductosPanel';
 
 type Tab = 'existencias' | 'mermas' | 'compras' | 'proveedores' | 'kardex' | 'recetas' | 'resumen';
 
@@ -474,7 +474,7 @@ export const InventarioPage: React.FC = () => {
       <div className="flex flex-wrap gap-2">
         {[
           { id: 'existencias', label: 'Existencias', Icon: Scale },
-          ...(canResumen ? [{ id: 'resumen', label: 'Resumen por ingrediente', Icon: ChartNoAxesCombined }] : []),
+          ...(canResumen ? [{ id: 'resumen', label: 'Balance por producto', Icon: ChartNoAxesCombined }] : []),
           { id: 'mermas', label: 'Mermas por ingrediente', Icon: Trash2 },
           { id: 'compras', label: 'Compras', Icon: ShoppingBag },
           { id: 'proveedores', label: 'Proveedores', Icon: Truck },
@@ -530,7 +530,7 @@ export const InventarioPage: React.FC = () => {
       )}
 
       {tab === 'mermas' && <MermasPorIngredientePanel />}
-      {tab === 'resumen' && canResumen && <ResumenIngredientePanel />}
+      {tab === 'resumen' && canResumen && <BalanceProductosPanel />}
 
       {tab === 'compras' && (
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">

@@ -99,6 +99,9 @@ const resumenIngredienteQuerySchema = z.object(rangoFechasQuery).superRefine(ref
 const router = Router();
 router.use(authenticate);
 router.get('/ingredientes', requirePermission('inventario:ver', 'mermas:ver', 'inventario:comprar'), validate(busquedaQuerySchema, 'query'), InventarioController.listarIngredientes);
+router.get('/balance-ingredientes', requireAllPermissions('inventario:ver', 'reportes:ver'),
+    validate(z.object({ ...rangoFechasQuery, page: paginacionQuery.page, search: textoBusqueda(80).optional() }).superRefine(refinarRangoFechas), 'query'),
+    InventarioController.balanceIngredientes);
 router.get('/ingredientes/:id/resumen', requireAllPermissions('inventario:ver', 'reportes:ver'), idParams, validate(resumenIngredienteQuerySchema, 'query'), InventarioController.resumenIngrediente);
 router.get('/alertas', requirePermission('inventario:ver'), InventarioController.alertas);
 router.get('/en-negativo', requirePermission('inventario:ver'), InventarioController.listarEnNegativo);

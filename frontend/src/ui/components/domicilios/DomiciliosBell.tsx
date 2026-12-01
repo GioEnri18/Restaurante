@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -12,8 +13,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { env } from '../../../config/env';
-import { PedidoDomicilioModel } from '../../../models';
-import { domiciliosService } from '../../../services/domicilios.service';
+import { PedidoDomicilioModel, TicketImprimibleModel } from '../../../models';
+import { construirTicketEntregaDesdePedido, domiciliosService } from '../../../services/domicilios.service';
 import { isAbortError } from '../../../services/httpClient';
 import { useAuthStore } from '../../../store/auth.store';
 import { formatCurrency, formatDateTime } from '../../../utils/formatters';
@@ -25,6 +26,7 @@ import {
 const POLL_MS = 10_000;
 const RING_INTERVAL_MS = 4_000;
 const SOUND_STORAGE_KEY = 'pos_gt_domicilios_bell_sound_v1';
+const PrintTicketsModal = React.lazy(() => import('../print/PrintTicketsModal').then((m) => ({ default: m.PrintTicketsModal })));
 export const DOMICILIOS_UPDATED_EVENT = 'pos:domicilios-updated';
 
 type OrdenAlerta = Pick<PedidoDomicilioModel, 'id' | 'numeroPedido' | 'zonaNombre' | 'createdAt' | 'total'> &
@@ -46,6 +48,8 @@ function leerSonidoActivo(): boolean {
 export const DomiciliosBell: React.FC = () => {
   const navigate = useNavigate();
   const canVerDomicilios = useAuthStore((s) => s.can('domicilios:ver'));
+  const puedeAceptar = useAuthStore((s) => s.can('domicilios:actualizar_estado'));
+  const sucursal = useAuthStore((s) => s.usuario?.sucursal);
   const esRepartidor = useAuthStore((s) => s.usuario?.rol.codigo === 'REPARTIDOR' && s.can('domicilios:ver_propios'));
   const habilitado = env.ENABLE_DELIVERY && (canVerDomicilios || esRepartidor);
 
@@ -53,6 +57,9 @@ export const DomiciliosBell: React.FC = () => {
   const [cantidad, setCantidad] = useState(0);
   const [abierto, setAbierto] = useState(false);
   const [sonidoActivo, setSonidoActivo] = useState<boolean>(() => leerSonidoActivo());
+  const [aceptando, setAceptando] = useState<number | null>(null);
+  const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
+  const [impresion, setImpresion] = useState<{ ticket: TicketImprimibleModel; factura: boolean; entrega: boolean } | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -177,6 +184,30 @@ export const DomiciliosBell: React.FC = () => {
     navigate('/domicilios');
   };
 
+  async function aceptarPedido(orden: OrdenAlerta) {
+    if (!puedeAceptar || !sucursal || aceptando !== null) return;
+    setAceptando(orden.id);
+    setAviso(null);
+    try {
+      const actualizado = await domiciliosService.actualizarEstado(orden.id, { estadoNuevo: 'EN_PREPARACION' });
+      setAviso({ texto: `${actualizado.numeroPedido} enviado a cocina.`, error: false });
+      window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
+      if (actualizado.comanda) {
+        setAbierto(false);
+        setImpresion({
+          ticket: construirTicketEntregaDesdePedido(actualizado, sucursal, actualizado.ticket),
+          factura: Boolean(actualizado.ticket),
+          entrega: actualizado.tipoEntrega === 'DELIVERY',
+        });
+      }
+    } catch (err) {
+      setAviso({ texto: err instanceof Error ? err.message : 'No se pudo enviar el pedido a cocina.', error: true });
+      void consultarNuevas();
+    } finally {
+      setAceptando(null);
+    }
+  }
+
   return (
     <div ref={containerRef} className="relative">
       <button
@@ -271,6 +302,7 @@ export const DomiciliosBell: React.FC = () => {
               </button>
             </div>
           </div>
+          {aviso && <p role={aviso.error ? 'alert' : 'status'} className={`px-4 py-2 text-xs font-semibold ${aviso.error ? 'text-red-700' : 'text-emerald-800'}`}>{aviso.texto}</p>}
 
           <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
             {ordenesNuevas.length === 0 ? (
@@ -279,8 +311,8 @@ export const DomiciliosBell: React.FC = () => {
               </div>
             ) : (
               ordenesNuevas.map((orden) => (
+                <div key={orden.id} className="space-y-1">
                 <button
-                  key={orden.id}
                   type="button"
                   role="menuitem"
                   onClick={irADomicilios}
@@ -332,6 +364,15 @@ export const DomiciliosBell: React.FC = () => {
                     <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
                   </div>
                 </button>
+                {!esRepartidor && puedeAceptar && (
+                  <button type="button" role="menuitem" disabled={aceptando !== null}
+                    aria-label={`Aceptar y enviar a cocina ${orden.numeroPedido}`}
+                    onClick={() => void aceptarPedido(orden)}
+                    className="mx-4 mb-3 min-h-10 rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-xs font-bold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50">
+                    {aceptando === orden.id ? 'Enviando…' : 'Aceptar y enviar a cocina'}
+                  </button>
+                )}
+                </div>
               ))
             )}
           </div>
@@ -347,6 +388,13 @@ export const DomiciliosBell: React.FC = () => {
             </button>
           </div>
         </div>
+      )}
+      {impresion && createPortal(
+        <React.Suspense fallback={null}>
+          <PrintTicketsModal ticket={impresion.ticket} includeFactura={impresion.factura} includeComanda
+            includeComandaMostrador={!impresion.factura} includeEntrega={impresion.entrega} reimpresionComanda={false}
+            autoPrint onClose={() => setImpresion(null)} />
+        </React.Suspense>, document.body,
       )}
     </div>
   );

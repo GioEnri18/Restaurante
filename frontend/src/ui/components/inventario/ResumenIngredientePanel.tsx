@@ -29,13 +29,16 @@ function monto(valor: number | null) {
   return valor === null ? '—' : formatCurrency(valor);
 }
 
-export function ResumenIngredientePanel() {
+export function ResumenIngredientePanel({ ingredienteInicial = null, rangoInicial }: {
+  ingredienteInicial?: Pick<IngredienteModel, 'id' | 'nombre' | 'codigo'> | null;
+  rangoInicial?: { desde: string; hasta: string };
+}) {
   const [busqueda, setBusqueda] = useState('');
   const filtro = useDebouncedValue(busqueda.trim(), 300);
   const [pagina, setPagina] = useState(1);
   const [lista, setLista] = useState<{ items: IngredienteModel[]; meta: PaginationMeta }>();
-  const [seleccion, setSeleccion] = useState<IngredienteModel | null>(null);
-  const [rango, setRango] = useState(() => rangoActual('semana'));
+  const [seleccion, setSeleccion] = useState(ingredienteInicial);
+  const [rango, setRango] = useState(() => rangoInicial ?? rangoActual('semana'));
   const [vista, setVista] = useState<(typeof opciones)[number]['id']>('todo');
   const [datos, setDatos] = useState<ResumenIngrediente>();
   const [cargando, setCargando] = useState(false);
@@ -122,6 +125,8 @@ export function ResumenIngredientePanel() {
               onChange={(e) => setRango({ ...rango, hasta: e.target.value })} /></Field>
             <button type="button" className={boton} onClick={() => setRango(rangoActual('dia'))}>Hoy</button>
             <button type="button" className={boton} onClick={() => setRango(rangoActual('semana'))}>Esta semana</button>
+            <button type="button" className={boton} onClick={() => setRango(rangoActual('quincena'))}>Esta quincena</button>
+            <button type="button" className={boton} onClick={() => setRango(rangoActual('mes'))}>Este mes</button>
           </div>
           {!rangoValido ? <Alert type="warning" message="Selecciona una fecha inicial y una final en orden." />
             : cargando ? <p role="status" className="text-sm text-slate-600">Cargando resumen…</p>

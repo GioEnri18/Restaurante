@@ -4,15 +4,21 @@ const { env } = require('../config/env');
 const { BadRequestError, NotFoundError } = require('../shared/errors/AppError');
 const { nowInTimezone, toDateTimeInZone } = require('../shared/utils/dates');
 const { round2, round4 } = require('../shared/utils/tax');
+const { patronContiene } = require('../shared/utils/busqueda');
+const { buildPaginationMeta, parsePagination } = require('../shared/utils/pagination');
 
-async function resumenIngrediente(sucursalId, ingredienteId, { fechaDesde, fechaHasta }) {
+function rangoBalance({ fechaDesde, fechaHasta }) {
   const hoy = nowInTimezone().startOf('day');
   const desde = fechaDesde ? toDateTimeInZone(fechaDesde).startOf('day') : hoy.startOf('week');
   const hasta = fechaHasta ? toDateTimeInZone(fechaHasta).startOf('day') : hoy;
   if (hasta < desde || hasta.diff(desde, 'days').days > 90) {
     throw new BadRequestError('Selecciona un rango válido de hasta 91 días.');
   }
+  return { desde, hasta };
+}
 
+async function resumenIngrediente(sucursalId, ingredienteId, filtros) {
+  const { desde, hasta } = rangoBalance(filtros);
   // Los movimientos guardan los costos históricos. Las compras y mermas usan
   // sus importes registrados, sin recalcularlos con el costo promedio actual.
   const filas = await sequelize.query(`
@@ -135,4 +141,74 @@ async function resumenIngrediente(sucursalId, ingredienteId, { fechaDesde, fecha
   };
 }
 
-module.exports = { resumenIngrediente };
+async function balanceIngredientes(sucursalId, filtros) {
+  const { desde, hasta } = rangoBalance(filtros);
+  const { page, limit, skip } = parsePagination(filtros.page, 15, 15);
+  const [resultado] = await sequelize.query(`
+    WITH filtrados AS (
+      SELECT id, codigo, nombre, activo, stock_actual_oz, costo_promedio_oz
+      FROM ingredientes
+      WHERE sucursal_id = :sucursalId AND (nombre ILIKE :busqueda OR codigo ILIKE :busqueda)
+    ), pagina AS (
+      SELECT * FROM filtrados ORDER BY activo DESC, nombre, id LIMIT :limit OFFSET :skip
+    ), compras AS (
+      SELECT d.ingrediente_id, SUM(d.cantidad_oz) AS peso, SUM(d.subtotal) AS total,
+        (ARRAY_AGG(d.precio_por_lb ORDER BY c.fecha_compra, d.id))[1] AS primer_precio,
+        (ARRAY_AGG(d.precio_por_lb ORDER BY c.fecha_compra DESC, d.id DESC))[1] AS ultimo_precio
+      FROM compra_detalles d JOIN pagina i ON i.id = d.ingrediente_id
+      JOIN compras c ON c.id = d.compra_id AND c.sucursal_id = :sucursalId
+      WHERE c.fecha_compra >= :desde AND c.fecha_compra < :hasta
+      GROUP BY d.ingrediente_id
+    ), salidas AS (
+      SELECT m.ingrediente_id,
+        SUM(-m.cantidad_oz) FILTER (WHERE m.tipo = 'SALIDA_VENTA') AS vendido,
+        SUM(-m.cantidad_oz * m.costo_unitario_oz) FILTER (WHERE m.tipo = 'SALIDA_VENTA') AS costo,
+        SUM(m.cantidad_oz) FILTER (WHERE m.tipo = 'REVERSION_ANULACION') AS reintegro
+      FROM inventario_movimientos m JOIN pagina i ON i.id = m.ingrediente_id
+      WHERE m.sucursal_id = :sucursalId AND m.created_at >= :desde AND m.created_at < :hasta
+        AND m.tipo IN ('SALIDA_VENTA', 'REVERSION_ANULACION')
+      GROUP BY m.ingrediente_id
+    ), merma AS (
+      SELECT m.ingrediente_id, SUM(m.cantidad_oz) AS peso, SUM(m.costo_estimado) AS total
+      FROM mermas m JOIN pagina i ON i.id = m.ingrediente_id
+      WHERE m.sucursal_id = :sucursalId AND m.fecha >= :desde AND m.fecha < :hasta
+      GROUP BY m.ingrediente_id
+    ), balance AS (
+      SELECT i.id, i.codigo, i.nombre, i.activo, i.stock_actual_oz AS "stockActualOz",
+        ROUND(i.costo_promedio_oz * 16, 2) AS "costoActualLb",
+        CASE WHEN i.stock_actual_oz >= 0 THEN ROUND(i.stock_actual_oz * i.costo_promedio_oz, 2) END AS "valorActual",
+        COALESCE(cierre.stock_nuevo_oz, posterior.stock_anterior_oz,
+          CASE WHEN :incluyeHoy THEN i.stock_actual_oz END) AS "stockCierreOz",
+        COALESCE(c.peso, 0) AS "comprasOz", COALESCE(c.total, 0) AS "costoCompras",
+        ROUND(c.total * 16 / NULLIF(c.peso, 0), 2) AS "costoMedioCompraLb",
+        c.primer_precio AS "primerPrecioLb", c.ultimo_precio AS "ultimoPrecioLb",
+        COALESCE(s.vendido, 0) AS "consumoOz", ROUND(COALESCE(s.costo, 0), 2) AS "costoConsumo",
+        COALESCE(s.reintegro, 0) AS "reintegroOz",
+        COALESCE(m.peso, 0) AS "mermaOz", COALESCE(m.total, 0) AS "costoMerma"
+      FROM pagina i LEFT JOIN compras c ON c.ingrediente_id = i.id
+      LEFT JOIN salidas s ON s.ingrediente_id = i.id LEFT JOIN merma m ON m.ingrediente_id = i.id
+      LEFT JOIN LATERAL (
+        SELECT stock_nuevo_oz FROM inventario_movimientos
+        WHERE sucursal_id = :sucursalId AND ingrediente_id = i.id AND created_at < :hasta
+        ORDER BY created_at DESC, id DESC LIMIT 1
+      ) cierre ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT stock_anterior_oz FROM inventario_movimientos
+        WHERE sucursal_id = :sucursalId AND ingrediente_id = i.id AND created_at >= :hasta
+        ORDER BY created_at, id LIMIT 1
+      ) posterior ON cierre.stock_nuevo_oz IS NULL
+    )
+    SELECT COALESCE(json_agg(balance ORDER BY activo DESC, nombre, id), '[]'::json) AS items,
+      (SELECT COUNT(*) FROM filtrados)::int AS total
+    FROM balance`, {
+    type: QueryTypes.SELECT,
+    replacements: {
+      sucursalId, limit, skip, busqueda: filtros.search ? patronContiene(filtros.search) : '%',
+      desde: desde.toJSDate(), hasta: hasta.plus({ days: 1 }).toJSDate(),
+      incluyeHoy: hasta.toISODate() === nowInTimezone().toISODate(),
+    },
+  });
+  return { items: resultado.items, meta: buildPaginationMeta(resultado.total, page, limit) };
+}
+
+module.exports = { resumenIngrediente, balanceIngredientes };

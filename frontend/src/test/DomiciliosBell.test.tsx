@@ -112,7 +112,7 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
         nombreCompleto: 'Cajero',
         email: 'cajero@test.gt',
         rol: { id: 2, codigo: 'CAJERO', nombre: 'Cajero', vistaInicial: '/ventas' },
-        permisos: ['domicilios:ver', 'caja:ver'],
+        permisos: ['domicilios:ver', 'domicilios:actualizar_estado', 'caja:ver'],
         sucursal: {
           id: 1,
           codigo: 'SUC-01',
@@ -166,6 +166,22 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Vista Domicilios' })).toBeInTheDocument();
     });
+  });
+
+  it('acepta y envía la orden a cocina directamente desde la campana', async () => {
+    const user = userEvent.setup();
+    const orden = crearPedidoMock(10, 'DOM-0010', 'DELIVERY');
+    vi.spyOn(domiciliosService, 'listarPedidos').mockResolvedValue({
+      items: [orden], resumen: crearResumenMock(1), serverTime: orden.createdAt,
+      meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+    });
+    const actualizar = vi.spyOn(domiciliosService, 'actualizarEstado')
+      .mockResolvedValue({ ...orden, estado: 'EN_PREPARACION', comanda: null });
+    render(<MemoryRouter><DomiciliosBell /></MemoryRouter>);
+    await user.click(await screen.findByRole('button', { name: /Órdenes nuevas a domicilio/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Aceptar y enviar a cocina DOM-0010' }));
+    expect(actualizar).toHaveBeenCalledExactlyOnceWith(10, { estadoNuevo: 'EN_PREPARACION' });
+    expect(await screen.findByText('DOM-0010 enviado a cocina.')).toBeInTheDocument();
   });
 
   it('timbra al repartidor por un pedido listo y se detiene cuando otro lo toma', async () => {

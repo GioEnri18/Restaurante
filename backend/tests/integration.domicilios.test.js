@@ -853,6 +853,24 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(semana.body.data.dias.reduce((suma, dia) => suma + dia.mermaOz, 0), totales.mermaOz);
     assert.equal(semana.body.data.totales.resultadoEstimado, totales.resultadoEstimado);
     assert.equal((await api('GET', ruta, repartidor1.jwt)).status, 403);
+    const segundaCompra = await api('POST', '/inventario/compras', admin.jwt, {
+      proveedorId: proveedor.id, items: [{ ingredienteId: aguacate.id, cantidad: 8, unidad: 'oz', precioUnitario: 3 }],
+    });
+    assert.equal(segundaCompra.status, 201);
+    const rutaBalance = `/inventario/balance-ingredientes?search=AG-QA&fechaDesde=${fecha}&fechaHasta=${fecha}`;
+    const balance = await api('GET', rutaBalance, admin.jwt);
+    assert.equal(balance.status, 200, balance.body?.error?.message);
+    assert.equal(balance.body.meta.total, 1);
+    const fila = balance.body.data[0];
+    assert.equal(fila.stockActualOz, 32);
+    assert.equal(fila.stockCierreOz, 32);
+    assert.equal(fila.costoCompras, 64);
+    assert.equal(fila.costoMedioCompraLb, 42.67);
+    assert.equal(fila.primerPrecioLb, 40);
+    assert.equal(fila.ultimoPrecioLb, 48);
+    assert.equal(fila.consumoOz, 8);
+    assert.equal(fila.mermaOz, 4);
+    assert.equal((await api('GET', rutaBalance, repartidor1.jwt)).status, 403);
   });
 
   it('registra libras y onzas con piezas, descuenta la porción y limita el historial de Caja al día propio', async () => {

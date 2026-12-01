@@ -68,7 +68,33 @@ export interface ResumenIngrediente {
   dias: Array<TotalesResumenIngrediente & { fecha: string }>;
 }
 
+export interface BalanceIngrediente {
+  id: number;
+  nombre: string;
+  codigo: string;
+  activo: boolean;
+  stockActualOz: number;
+  stockCierreOz: number | null;
+  costoActualLb: number;
+  valorActual: number | null;
+  comprasOz: number;
+  costoCompras: number;
+  costoMedioCompraLb: number | null;
+  primerPrecioLb: number | null;
+  ultimoPrecioLb: number | null;
+  consumoOz: number;
+  costoConsumo: number;
+  reintegroOz: number;
+  mermaOz: number;
+  costoMerma: number;
+}
+
 export const inventarioService = {
+  async balanceIngredientes(page: number, search: string, fechaDesde: string, fechaHasta: string, signal: AbortSignal) {
+    const qs = buildQueryString({ page, search: search || undefined, fechaDesde, fechaHasta });
+    const res = await httpClient.get<BalanceIngrediente[]>(`/inventario/balance-ingredientes${qs}`, { signal });
+    return { items: res.data ?? [], meta: res.meta ?? { page: 1, limit: 15, total: 0, totalPages: 1 } };
+  },
   async resumenIngrediente(id: number, fechaDesde: string, fechaHasta: string, signal?: AbortSignal) {
     const qs = buildQueryString({ fechaDesde, fechaHasta });
     const res = await httpClient.get<ResumenIngrediente>(`/inventario/ingredientes/${id}/resumen${qs}`, { signal });
