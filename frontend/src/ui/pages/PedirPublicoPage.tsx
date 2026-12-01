@@ -67,7 +67,6 @@ const PASOS_LLEVAR: Array<{ estado: EstadoPedidoDomicilio; label: string; desc: 
 const PASOS_DELIVERY: Array<{ estado: EstadoPedidoDomicilio; label: string; desc: string }> = [
   { estado: 'NUEVO', label: 'Recibido', desc: 'Esperando confirmación del restaurante' },
   { estado: 'EN_PREPARACION', label: 'En cocina', desc: 'Estamos preparando tu orden' },
-  { estado: 'LISTO', label: 'Empacado', desc: 'Listo para salir con repartidor' },
   { estado: 'EN_RUTA', label: 'En camino', desc: 'Nuestro repartidor va hacia tu dirección' },
   { estado: 'ENTREGADO', label: 'Entregado', desc: '¡Buen provecho!' },
 ];
@@ -134,7 +133,10 @@ const SeguimientoPedidoView: React.FC<{
   };
 
   const pasos = pedido?.tipoEntrega === 'LLEVAR' ? PASOS_LLEVAR : PASOS_DELIVERY;
-  const indiceActual = pedido ? pasos.findIndex((p) => p.estado === pedido.estado) : -1;
+  const estadoVisible = pedido?.tipoEntrega === 'DELIVERY' && pedido.estado === 'LISTO'
+    ? 'EN_PREPARACION'
+    : pedido?.estado;
+  const indiceActual = pasos.findIndex((p) => p.estado === estadoVisible);
   const esCanceladoOFallido = pedido?.estado === 'CANCELADO' || pedido?.estado === 'FALLIDO';
 
   return (
@@ -225,7 +227,7 @@ const SeguimientoPedidoView: React.FC<{
                         <li
                           key={paso.estado}
                           className={`flex items-start gap-3 rounded-2xl border p-3.5 transition ${actual
-                              ? 'border-brand-600 bg-brand-50/70'
+                              ? paso.estado === 'EN_RUTA' ? 'border-blue-500 bg-blue-50' : 'border-brand-600 bg-brand-50/70'
                               : completado
                                 ? 'border-emerald-200 bg-emerald-50/50'
                                 : 'border-slate-200 bg-slate-50/60 opacity-65'
@@ -233,7 +235,7 @@ const SeguimientoPedidoView: React.FC<{
                         >
                           <div
                             className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black ${actual
-                                ? 'bg-brand-700 text-white'
+                                ? paso.estado === 'EN_RUTA' ? 'bg-blue-700 text-white' : 'bg-brand-700 text-white'
                                 : completado
                                   ? 'bg-emerald-600 text-white'
                                   : 'bg-slate-200 text-slate-600'
@@ -441,7 +443,7 @@ const MenuPublicoOrdenView: React.FC<{
     if (!menu) return [];
     const q = busqueda.trim().toLowerCase();
     return menu.platillos.filter((p) => {
-      if (!q && categoriaActiva !== '' && p.categoriaId !== categoriaActiva) return false;
+      if (p.categoriaId !== categoriaActiva) return false;
       if (!q) return true;
       return (
         p.nombre.toLowerCase().includes(q) ||

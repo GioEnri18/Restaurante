@@ -180,14 +180,9 @@ export const VentasPage: React.FC = () => {
       if (onlyAvailable && (!p.disponible || p.precioVenta <= 0)) {
         return false;
       }
-      // Si el usuario escribe en el buscador, busca en todas las categorías; si no, filtra por la categoría activa
-      const matchCat = term
-        ? true
-        : selectedCat === 'ESPECIAL'
-          ? p.esEspecialHoy
-          : selectedCat !== null
-            ? p.categoriaId === selectedCat
-            : true;
+      const matchCat = selectedCat === 'ESPECIAL'
+        ? p.esEspecialHoy
+        : p.categoriaId === selectedCat;
       const matchSearch = term
         ? p.nombre.toLowerCase().includes(term) ||
           p.sku.toLowerCase().includes(term) ||

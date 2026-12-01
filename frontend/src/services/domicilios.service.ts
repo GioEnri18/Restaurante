@@ -280,6 +280,15 @@ export const domiciliosService = {
     return { pedido, advertenciasStock, ticket };
   },
 
+  async listarMotoristas(): Promise<Array<{ id: number; nombreCompleto: string }>> {
+    const res = await httpClient.get<Array<{ id: number; nombreCompleto: string }>>('/domicilios/repartidores');
+    return res.data ?? [];
+  },
+
+  async asignarMotorista(pedidoId: number, repartidorId: number): Promise<void> {
+    await httpClient.patch(`/domicilios/pedidos/${pedidoId}/asignar`, { repartidorId });
+  },
+
   async actualizarEstado(
     pedidoId: number,
     payload: {

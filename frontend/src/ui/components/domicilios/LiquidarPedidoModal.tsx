@@ -210,7 +210,7 @@ export const LiquidarPedidoModal: React.FC<LiquidarPedidoModalProps> = ({
           <button
             type="submit"
             disabled={submitting}
-            className="min-h-[46px] rounded-xl bg-emerald-600 px-6 text-sm font-extrabold text-white shadow-md hover:bg-emerald-700 disabled:opacity-50"
+            className="min-h-[46px] rounded-xl bg-violet-700 px-6 text-sm font-extrabold text-white shadow-md hover:bg-violet-800 disabled:opacity-50"
           >
             {submitting ? 'Liquidando...' : 'Liquidar y emitir factura'}
           </button>

@@ -357,6 +357,9 @@ async function main() {
             await rec.update({ cantidadOz: r.oz });
         }
     }
+    await sequelize.query('SELECT public.separar_categorias_menu_bx(:sucursalId)', {
+        replacements: { sucursalId: sucursal.id },
+    });
     // 9. Menú especial próximo de ejemplo
     const menuEspExistente = await MenuEspecial.findOne({ where: { sucursalId: sucursal.id } });
     if (!menuEspExistente) {

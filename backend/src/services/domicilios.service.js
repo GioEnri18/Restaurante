@@ -56,6 +56,7 @@ const { ClientesDomicilioService } = require('./clientes-domicilio.service');
 const {
   ESTADOS_ACTIVOS_DOMICILIO,
   ESTADOS_ASIGNABLES_DOMICILIO,
+  ROLES_REPARTO,
   esPendienteDeLiquidar,
   esTransicionValida,
   mapearEstadoComanda,
@@ -99,7 +100,8 @@ const INCLUDE_PEDIDO_LISTA = [
 
 function soloVePropios(user) {
   const permisos = Array.isArray(user?.permisos) ? user.permisos : [];
-  return !permisos.includes('domicilios:ver') && permisos.includes('domicilios:ver_propios');
+  return user?.rolCodigo === 'MOTORISTA' ||
+    (!permisos.includes('domicilios:ver') && permisos.includes('domicilios:ver_propios'));
 }
 
 function formatearPedido(pedido, user, incluirHistorial = false) {
@@ -392,7 +394,7 @@ class DomiciliosService {
         {
           model: Rol,
           as: 'rol',
-          where: { codigo: 'REPARTIDOR', activo: true },
+          where: { codigo: { [Op.in]: ROLES_REPARTO }, activo: true },
           attributes: ['id', 'codigo', 'nombre'],
         },
       ],
@@ -872,7 +874,7 @@ class DomiciliosService {
         include: [{ model: Rol, as: 'rol', attributes: ['id', 'codigo', 'nombre', 'activo'] }],
         transaction: tx,
       });
-      if (!repartidor || !repartidor.rol?.activo || repartidor.rol.codigo !== 'REPARTIDOR') {
+      if (!repartidor || !repartidor.rol?.activo || !ROLES_REPARTO.includes(repartidor.rol.codigo)) {
         throw new BadRequestError('El usuario seleccionado no es un repartidor activo de esta sucursal');
       }
 
@@ -1005,7 +1007,7 @@ class DomiciliosService {
       ) {
         const repartidor = await Usuario.findOne({
           where: { id: input.repartidorId, sucursalId: user.sucursalId, activo: true },
-          include: [{ model: Rol, as: 'rol', where: { codigo: 'REPARTIDOR', activo: true } }],
+          include: [{ model: Rol, as: 'rol', where: { codigo: { [Op.in]: ROLES_REPARTO }, activo: true } }],
           transaction: tx,
         });
         if (!repartidor) {

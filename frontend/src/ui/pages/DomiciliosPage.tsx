@@ -45,6 +45,7 @@ import { TableSkeleton } from '../components/common/TableSkeleton';
 import { ClientesWebPanel } from '../components/domicilios/ClientesWebPanel';
 import { DOMICILIOS_UPDATED_EVENT } from '../components/domicilios/DomiciliosBell';
 import { LiquidarPedidoModal } from '../components/domicilios/LiquidarPedidoModal';
+import { ProgresoPedido } from '../components/domicilios/ProgresoPedido';
 import { ZonasEntregaPanel } from '../components/domicilios/ZonasEntregaPanel';
 import { PrintTicketsModal } from '../components/print/PrintTicketsModal';
 
@@ -72,6 +73,12 @@ const BADGE_ESTADO: Record<
 };
 
 const POLL_INTERVAL_MS = 10000;
+const COLOR_ACCION: Partial<Record<EstadoPedidoDomicilio, string>> = {
+  EN_PREPARACION: 'bg-amber-700 hover:bg-amber-800',
+  LISTO: 'bg-teal-700 hover:bg-teal-800',
+  EN_RUTA: 'bg-blue-700 hover:bg-blue-800',
+  ENTREGADO: 'bg-emerald-700 hover:bg-emerald-800',
+};
 
 export const DomiciliosPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -79,8 +86,10 @@ export const DomiciliosPage: React.FC = () => {
   const can = useAuthStore((s) => s.can);
 
   const canVerTodos = can('domicilios:ver');
-  const esVistaRepartidor = !canVerTodos && can('domicilios:ver_propios');
+  const esVistaRepartidor = usuario?.rol.codigo === 'MOTORISTA' ||
+    (!canVerTodos && can('domicilios:ver_propios'));
   const canActualizar = can('domicilios:actualizar_estado');
+  const canAsignar = can('domicilios:asignar') && !esVistaRepartidor;
   const canCancelar = can('domicilios:cancelar');
   const canLiquidar = can('domicilios:liquidar');
   const canConfigurar = can('domicilios:configurar');
@@ -114,6 +123,10 @@ export const DomiciliosPage: React.FC = () => {
 
   // Modales operativos
   const [detallePedido, setDetallePedido] = useState<PedidoDomicilioModel | null>(null);
+  const [asignarTarget, setAsignarTarget] = useState<PedidoDomicilioModel | null>(null);
+  const [motoristas, setMotoristas] = useState<Awaited<ReturnType<typeof domiciliosService.listarMotoristas>> | null>(null);
+  const [motoristaId, setMotoristaId] = useState('');
+  const [errorAsignacion, setErrorAsignacion] = useState<string | null>(null);
   const [liquidarTarget, setLiquidarTarget] = useState<PedidoDomicilioModel | null>(null);
   const [cierreTarget, setCierreTarget] = useState<{
     pedido: PedidoDomicilioModel;
@@ -256,6 +269,36 @@ export const DomiciliosPage: React.FC = () => {
     }
   };
 
+  async function abrirAsignacion(pedido: PedidoDomicilioModel) {
+    setAsignarTarget(pedido);
+    setMotoristaId(pedido.repartidorId ? String(pedido.repartidorId) : '');
+    setMotoristas(null);
+    setErrorAsignacion(null);
+    try {
+      setMotoristas(await domiciliosService.listarMotoristas());
+    } catch (err) {
+      setErrorAsignacion(err instanceof Error ? err.message : 'No se pudo cargar el personal de reparto.');
+    }
+  }
+
+  async function guardarAsignacion(event: React.FormEvent) {
+    event.preventDefault();
+    if (!asignarTarget || !motoristaId || procesandoId) return;
+    setProcesandoId(asignarTarget.id);
+    setErrorAsignacion(null);
+    try {
+      await domiciliosService.asignarMotorista(asignarTarget.id, Number(motoristaId));
+      setFeedback(`Motorista asignado a ${asignarTarget.numeroPedido}.`);
+      setAsignarTarget(null);
+      window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
+      await cargarPedidos({ incremental: false });
+    } catch (err) {
+      setErrorAsignacion(err instanceof Error ? err.message : 'No se pudo asignar el pedido.');
+    } finally {
+      setProcesandoId(null);
+    }
+  }
+
   const confirmarCierreNegativo = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cierreTarget) return;
@@ -340,7 +383,7 @@ export const DomiciliosPage: React.FC = () => {
           </div>
           <div>
             <h1 className="text-2xl font-extrabold text-slate-900">
-              {esVistaRepartidor ? 'Mis entregas' : 'Servicio a Domicilio'}
+              {esVistaRepartidor ? 'Pedidos en línea · Mis entregas' : 'Pedidos en línea'}
             </h1>
             <p className="text-xs text-slate-600">
               {esVistaRepartidor
@@ -433,9 +476,9 @@ export const DomiciliosPage: React.FC = () => {
                 [
                   { label: 'Nuevos', est: 'NUEVO' as const, val: resumen.porEstado.NUEVO, color: 'text-sky-700' },
                   { label: 'En cocina', est: 'EN_PREPARACION' as const, val: resumen.porEstado.EN_PREPARACION, color: 'text-amber-700' },
-                  { label: 'Listos', est: 'LISTO' as const, val: resumen.porEstado.LISTO, color: 'text-emerald-700' },
-                  { label: 'En ruta', est: 'EN_RUTA' as const, val: resumen.porEstado.EN_RUTA, color: 'text-indigo-700' },
-                  { label: 'Entregados', est: 'ENTREGADO' as const, val: resumen.porEstado.ENTREGADO, color: 'text-slate-800' },
+                  { label: 'Listos', est: 'LISTO' as const, val: resumen.porEstado.LISTO, color: 'text-teal-700' },
+                  { label: 'En ruta', est: 'EN_RUTA' as const, val: resumen.porEstado.EN_RUTA, color: 'text-blue-700' },
+                  { label: 'Entregados', est: 'ENTREGADO' as const, val: resumen.porEstado.ENTREGADO, color: 'text-emerald-700' },
                 ]
               ).map((k) => (
                 <button
@@ -466,14 +509,14 @@ export const DomiciliosPage: React.FC = () => {
                 }}
                 className={`rounded-2xl border p-3.5 text-left transition ${
                   soloPendientes
-                    ? 'border-amber-600 bg-amber-50 ring-2 ring-amber-200'
+                    ? 'border-violet-600 bg-violet-50 ring-2 ring-violet-200'
                     : resumen.pendientesLiquidarCount > 0
-                      ? 'border-amber-300 bg-amber-50/50 hover:bg-amber-50'
+                      ? 'border-violet-300 bg-violet-50/50 hover:bg-violet-50'
                       : 'border-slate-200 bg-white hover:bg-slate-50'
                 }`}
               >
-                <p className="text-xs font-bold uppercase text-amber-800">Sin liquidar</p>
-                <p className="mt-1 text-2xl font-black text-amber-700">
+                <p className="text-xs font-bold uppercase text-violet-800">Sin liquidar</p>
+                <p className="mt-1 text-2xl font-black text-violet-700">
                   {resumen.pendientesLiquidarCount}
                 </p>
               </button>
@@ -593,6 +636,9 @@ export const DomiciliosPage: React.FC = () => {
                   !esVistaRepartidor &&
                   ['NUEVO', 'EN_PREPARACION', 'LISTO'].includes(p.estado);
                 const puedeFallarEste = canActualizar && p.estado === 'EN_RUTA';
+                const puedeAsignarEste = canAsignar && p.tipoEntrega === 'DELIVERY' &&
+                  ['NUEVO', 'EN_PREPARACION', 'LISTO'].includes(p.estado);
+                const faltaMotorista = puedeAsignarEste && siguiente === 'EN_RUTA' && !p.repartidorId;
 
                 return (
                   <article
@@ -610,9 +656,16 @@ export const DomiciliosPage: React.FC = () => {
                             <span className="text-base font-black text-slate-900">
                               {p.numeroPedido}
                             </span>
-                            <Badge variant={BADGE_ESTADO[p.estado]}>
-                              {ETIQUETA_ESTADO[p.estado]}
-                            </Badge>
+                            {p.estado === 'EN_RUTA' || p.estado === 'ENTREGADO' ? (
+                              <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${p.estado === 'EN_RUTA' ? 'bg-blue-100 text-blue-900' : 'bg-emerald-100 text-emerald-900'}`}>
+                                {ETIQUETA_ESTADO[p.estado]}
+                              </span>
+                            ) : <Badge variant={BADGE_ESTADO[p.estado]}>{ETIQUETA_ESTADO[p.estado]}</Badge>}
+                            {p.liquidadoEn && (
+                              <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-bold text-violet-900">
+                                Liquidado
+                              </span>
+                            )}
                             <Badge variant={p.modalidadPago === 'PREPAGADO' ? 'success' : 'warning'}>
                               {p.modalidadPago === 'PREPAGADO' ? 'Prepagado' : 'Contra entrega'}
                             </Badge>
@@ -643,6 +696,12 @@ export const DomiciliosPage: React.FC = () => {
                         </p>
                       </div>
 
+                      <ProgresoPedido pedido={p} soloEntrega={esVistaRepartidor} />
+                      {!esVistaRepartidor && p.tipoEntrega === 'DELIVERY' && (
+                        <p className="text-xs text-slate-600">
+                          {p.repartidor ? `Motorista: ${p.repartidor.nombreCompleto}` : 'Motorista sin asignar'}
+                        </p>
+                      )}
                       <div className="space-y-1 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
                         <p className="font-bold text-slate-900">{p.clienteNombre}</p>
                         <p className="flex items-center gap-1.5">
@@ -693,12 +752,19 @@ export const DomiciliosPage: React.FC = () => {
 
                     {/* Botones de acción (táctiles >= 44px para móvil y escritorio) */}
                     <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+                      {puedeAsignarEste && (
+                        <button type="button" disabled={ocupado} onClick={() => void abrirAsignacion(p)}
+                          className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 text-xs font-bold text-indigo-900 hover:bg-indigo-100">
+                          <Bike className="h-4 w-4" aria-hidden="true" />
+                          {p.repartidorId ? 'Cambiar motorista' : 'Asignar motorista'}
+                        </button>
+                      )}
                       {siguiente && (
                         <button
                           type="button"
-                          disabled={ocupado}
+                          disabled={ocupado || faltaMotorista}
                           onClick={() => void handleAvanzarEstado(p, siguiente)}
-                          className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-700 px-3 text-xs font-extrabold text-white hover:bg-brand-800 disabled:opacity-50"
+                          className={`flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold text-white disabled:opacity-50 ${COLOR_ACCION[siguiente] ?? 'bg-slate-700 hover:bg-slate-800'}`}
                         >
                           {siguiente === 'EN_PREPARACION' ? (
                             <ChefHat className="h-4 w-4" aria-hidden="true" />
@@ -714,7 +780,7 @@ export const DomiciliosPage: React.FC = () => {
                             : siguiente === 'LISTO'
                               ? 'Marcar listo'
                               : siguiente === 'EN_RUTA'
-                                ? 'Marcar salida'
+                                ? 'Marcar en ruta'
                                 : p.tipoEntrega === 'LLEVAR'
                                   ? 'Entregar en mostrador'
                                   : 'Marcar entregado'}
@@ -725,7 +791,7 @@ export const DomiciliosPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setLiquidarTarget(p)}
-                          className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-extrabold text-white hover:bg-emerald-700"
+                          className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-700 px-3 text-xs font-extrabold text-white hover:bg-violet-800"
                         >
                           <DollarSign className="h-4 w-4" aria-hidden="true" />
                           Liquidar cobro
@@ -803,6 +869,36 @@ export const DomiciliosPage: React.FC = () => {
       )}
 
       {/* Modal de Liquidación CONTRA_ENTREGA */}
+      {asignarTarget && (
+        <Modal open title={`Asignar motorista a ${asignarTarget.numeroPedido}`}
+          onClose={() => { if (!procesandoId) setAsignarTarget(null); }}>
+          <form onSubmit={(event) => void guardarAsignacion(event)} className="space-y-4">
+            {errorAsignacion && <Alert type="error" message={errorAsignacion} />}
+            {motoristas ? (
+              <Field label="Motorista">
+                <select value={motoristaId} onChange={(event) => setMotoristaId(event.target.value)}
+                  disabled={Boolean(procesandoId)}
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 text-sm">
+                  <option value="">{motoristas.length ? 'Selecciona a un motorista' : 'Sin motoristas activos'}</option>
+                  {motoristas.map((motorista) => (
+                    <option key={motorista.id} value={motorista.id}>{motorista.nombreCompleto}</option>
+                  ))}
+                </select>
+              </Field>
+            ) : !errorAsignacion && <p role="status" className="text-sm text-slate-600">Cargando motoristas…</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={Boolean(procesandoId)} onClick={() => setAsignarTarget(null)}
+                className="min-h-[44px] rounded-xl border border-slate-300 px-4 text-sm font-semibold">
+                Cancelar
+              </button>
+              <button type="submit" disabled={Boolean(procesandoId) || !motoristas?.some((motorista) => String(motorista.id) === motoristaId)}
+                className="min-h-[44px] rounded-xl bg-indigo-700 px-4 text-sm font-bold text-white hover:bg-indigo-800 disabled:opacity-50">
+                {procesandoId ? 'Asignando…' : 'Confirmar asignación'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
       <LiquidarPedidoModal
         pedido={liquidarTarget}
         onClose={() => setLiquidarTarget(null)}

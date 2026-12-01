@@ -44,7 +44,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/ventas', label: 'Menú / Ventas', hint: 'Tomar pedidos y cobrar', permiso: 'ventas:ver', Icon: UtensilsCrossed },
       {
         to: '/domicilios',
-        label: 'Domicilios',
+        label: 'Pedidos en línea',
         hint: 'Entregas, rutas y liquidación',
         permisoAlguno: ['domicilios:ver', 'domicilios:ver_propios'],
         habilitado: env.ENABLE_DELIVERY,
