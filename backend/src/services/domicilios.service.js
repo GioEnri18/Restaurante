@@ -912,14 +912,14 @@ class DomiciliosService {
   }
 
   static async listarDisponiblesRepartidor(user, query) {
-    const esAdmin = user.rolCodigo === 'ADMIN' && user.permisos.includes('domicilios:ver');
-    if (user.rolCodigo !== 'REPARTIDOR' && !esAdmin) throw new ForbiddenError('Vista exclusiva de reparto');
+    const veColaCompleta = ['ADMIN', 'CAJERO'].includes(user.rolCodigo) && user.permisos.includes('domicilios:ver');
+    if (user.rolCodigo !== 'REPARTIDOR' && !veColaCompleta) throw new ForbiddenError('Vista exclusiva de reparto');
     const { page, limit, skip } = parsePagination(query.page, query.limit, 20, 50);
     const { rows, count } = await PedidoDomicilio.findAndCountAll({
       where: {
         sucursalId: user.sucursalId,
         tipoEntrega: 'DELIVERY',
-        estado: esAdmin ? { [Op.in]: ['NUEVO', 'EN_PREPARACION', 'LISTO'] } : EstadoPedidoDomicilio.LISTO,
+        estado: veColaCompleta ? { [Op.in]: ['NUEVO', 'EN_PREPARACION', 'LISTO'] } : EstadoPedidoDomicilio.LISTO,
         repartidorId: null,
       },
       attributes: ['id', 'numeroPedido', 'total', 'createdAt', 'estado'],

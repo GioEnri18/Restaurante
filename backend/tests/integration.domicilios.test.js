@@ -367,9 +367,16 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     const repartidoresAdmin = await api('GET', '/domicilios/repartidores?limit=15', admin.jwt);
     assert.equal(repartidoresAdmin.status, 200);
     assert.ok(repartidoresAdmin.body.data.some((r) => r.id === repartidor1.actor.id));
-    assert.equal((await api('GET', '/domicilios/repartidores', cajero.jwt)).status, 403);
+    const repartidoresCaja = await api('GET', '/domicilios/repartidores?limit=15', cajero.jwt);
+    assert.equal(repartidoresCaja.status, 200);
+    assert.ok(repartidoresCaja.body.data.some((r) => r.id === repartidor1.actor.id));
+    assert.equal((await api('GET', '/domicilios/repartidores', repartidor1.jwt)).status, 403);
+    assert.equal((await api('GET', '/domicilios/repartidores', auditor.jwt)).status, 403);
     const sinTomarAdmin = await api('GET', '/domicilios/pedidos/disponibles?limit=15', admin.jwt);
     assert.equal(sinTomarAdmin.body.data.find((p) => p.id === pedido.id)?.estado, EstadoPedidoDomicilio.NUEVO);
+    const sinTomarCaja = await api('GET', '/domicilios/pedidos/disponibles?limit=15', cajero.jwt);
+    assert.equal(sinTomarCaja.status, 200);
+    assert.equal(sinTomarCaja.body.data.find((p) => p.id === pedido.id)?.estado, EstadoPedidoDomicilio.NUEVO);
     const cajaAntesFactura = await CajaService.obtenerCajaActual(sucursal.id, false);
 
     // 2. CHEF pasa NUEVO -> EN_PREPARACION -> LISTO y sincroniza comanda (LISTA)
@@ -416,6 +423,9 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.ok(!colaTrasToma.body.data.some((p) => p.id === pedido.id));
     const tomados = await api('GET', '/domicilios/pedidos?tomados=true', admin.jwt);
     assert.equal(tomados.body.data.find((p) => p.id === pedido.id)?.repartidor.id, repartidor1.actor.id);
+    const tomadosCaja = await api('GET', `/domicilios/pedidos?tomados=true&repartidorId=${repartidor1.actor.id}`, cajero.jwt);
+    assert.equal(tomadosCaja.status, 200);
+    assert.equal(tomadosCaja.body.data.find((p) => p.id === pedido.id)?.repartidor.id, repartidor1.actor.id);
 
     const rep2Listado = await api('GET', '/domicilios/pedidos', repartidor2.jwt);
     assert.equal(rep2Listado.status, 200);

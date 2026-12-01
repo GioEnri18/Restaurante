@@ -4,7 +4,7 @@ const { CODIGOS_MOTIVO_AUDITORIA } = require('../config/constants');
 const { env } = require('../config/env');
 const { DomiciliosController } = require('../controllers/domicilios.controller');
 const { authenticate } = require('../middlewares/authenticate');
-const { requirePermission, requireAdmin } = require('../middlewares/authorize');
+const { requirePermission, requireRole } = require('../middlewares/authorize');
 const { requireFeature } = require('../middlewares/featureFlag');
 const { crearRateLimiter, obtenerIpCliente } = require('../middlewares/rateLimiter');
 const { validate } = require('../middlewares/validate');
@@ -283,7 +283,7 @@ router.patch(
 // --- Repartidores y pedidos ---
 router.get(
   '/repartidores',
-  requireAdmin,
+  requireRole('ADMIN', 'CAJERO'),
   requirePermission('domicilios:ver'),
   validate(z.object(paginacionQuery), 'query'),
   DomiciliosController.listarRepartidores,

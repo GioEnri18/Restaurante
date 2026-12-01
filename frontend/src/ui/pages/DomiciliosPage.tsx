@@ -95,7 +95,7 @@ export const DomiciliosPage: React.FC = () => {
   const canConfigurar = can('domicilios:configurar');
   const canAnularFacturaDirecto = can('facturas:anular');
   const rolCodigo = usuario?.rol.codigo ?? '';
-  const puedeVerMotoristas = rolCodigo === 'ADMIN' && canVerTodos;
+  const puedeVerMotoristas = ['ADMIN', 'CAJERO'].includes(rolCodigo) && canVerTodos;
   const esRepartidor = rolCodigo === 'REPARTIDOR';
   const verEntregados = esRepartidor && searchParams.get('vista') === 'entregados';
   const verDisponibles = esRepartidor && !verEntregados;
