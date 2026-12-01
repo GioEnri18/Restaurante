@@ -45,6 +45,7 @@ import { TableSkeleton } from '../components/common/TableSkeleton';
 import { ClientesWebPanel } from '../components/domicilios/ClientesWebPanel';
 import { DOMICILIOS_UPDATED_EVENT } from '../components/domicilios/DomiciliosBell';
 import { LiquidarPedidoModal } from '../components/domicilios/LiquidarPedidoModal';
+import { MotoristasPanel } from '../components/domicilios/MotoristasPanel';
 import { ProgresoPedido } from '../components/domicilios/ProgresoPedido';
 import { ZonasEntregaPanel } from '../components/domicilios/ZonasEntregaPanel';
 import { PrintTicketsModal } from '../components/print/PrintTicketsModal';
@@ -94,6 +95,7 @@ export const DomiciliosPage: React.FC = () => {
   const canConfigurar = can('domicilios:configurar');
   const canAnularFacturaDirecto = can('facturas:anular');
   const rolCodigo = usuario?.rol.codigo ?? '';
+  const puedeVerMotoristas = rolCodigo === 'ADMIN' && canVerTodos;
   const esRepartidor = rolCodigo === 'REPARTIDOR';
   const verEntregados = esRepartidor && searchParams.get('vista') === 'entregados';
   const verDisponibles = esRepartidor && !verEntregados;
@@ -101,12 +103,9 @@ export const DomiciliosPage: React.FC = () => {
   const [disponiblesMeta, setDisponiblesMeta] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [disponibles, setDisponibles] = useState<Awaited<ReturnType<typeof domiciliosService.listarDisponibles>>['items']>([]);
 
-  const [tab, setTab] = useState<'pedidos' | 'zonas' | 'clientes'>(() => {
-    const tabParam = searchParams.get('tab');
-    if (canConfigurar && tabParam === 'zonas') return 'zonas';
-    if (canConfigurar && tabParam === 'clientes') return 'clientes';
-    return 'pedidos';
-  });
+  const tabParam = searchParams.get('tab');
+  const tab = (puedeVerMotoristas && tabParam === 'motoristas') ||
+    (canConfigurar && (tabParam === 'zonas' || tabParam === 'clientes')) ? tabParam : 'pedidos';
   const [estadoFiltro, setEstadoFiltro] = useState<EstadoPedidoDomicilio | ''>('');
   const [modalidadFiltro, setModalidadFiltro] = useState<ModalidadPagoDomicilio | ''>('');
   const [tipoEntregaFiltro, setTipoEntregaFiltro] = useState<TipoEntregaPedido | ''>('');
@@ -414,44 +413,45 @@ export const DomiciliosPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {canConfigurar && !esVistaRepartidor && (
-            <div className="flex rounded-xl bg-slate-100 p-1">
+          {(canConfigurar || puedeVerMotoristas) && !esVistaRepartidor && (
+            <div className="flex flex-wrap rounded-xl bg-slate-100 p-1">
               <button
                 type="button"
-                onClick={() => {
-                  setTab('pedidos');
-                  setSearchParams({});
-                }}
+                onClick={() => setSearchParams({})}
                 className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
                   tab === 'pedidos' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                 }`}
               >
                 Tablero de pedidos
               </button>
-              <button
+              {canConfigurar && <button
                 type="button"
-                onClick={() => {
-                  setTab('zonas');
-                  setSearchParams({ tab: 'zonas' });
-                }}
+                onClick={() => setSearchParams({ tab: 'zonas' })}
                 className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
                   tab === 'zonas' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                 }`}
               >
                 Zonas de entrega
-              </button>
-              <button
+              </button>}
+              {canConfigurar && <button
                 type="button"
-                onClick={() => {
-                  setTab('clientes');
-                  setSearchParams({ tab: 'clientes' });
-                }}
+                onClick={() => setSearchParams({ tab: 'clientes' })}
                 className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
                   tab === 'clientes' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                 }`}
               >
                 Clientes web
-              </button>
+              </button>}
+              {puedeVerMotoristas && (
+                <button
+                  type="button"
+                  onClick={() => setSearchParams({ tab: 'motoristas' })}
+                  aria-pressed={tab === 'motoristas'}
+                  className="min-h-10 rounded-lg px-3.5 text-xs font-extrabold text-slate-600 aria-pressed:bg-white aria-pressed:text-slate-900 aria-pressed:shadow-sm"
+                >
+                  Motoristas
+                </button>
+              )}
             </div>
           )}
 
@@ -487,6 +487,8 @@ export const DomiciliosPage: React.FC = () => {
         <ZonasEntregaPanel onZonasActualizadas={() => void cargarCatalogos()} />
       ) : tab === 'clientes' && canConfigurar ? (
         <ClientesWebPanel />
+      ) : tab === 'motoristas' && puedeVerMotoristas ? (
+        <MotoristasPanel />
       ) : (
         <>
           {/* KPIs rápidos del tablero */}

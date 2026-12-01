@@ -364,6 +364,12 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     const antesDeCocina = await api('GET', '/domicilios/pedidos/disponibles', repartidor1.jwt);
     assert.equal(antesDeCocina.status, 200);
     assert.equal(antesDeCocina.body.data.some((p) => p.id === pedido.id), false);
+    const repartidoresAdmin = await api('GET', '/domicilios/repartidores?limit=15', admin.jwt);
+    assert.equal(repartidoresAdmin.status, 200);
+    assert.ok(repartidoresAdmin.body.data.some((r) => r.id === repartidor1.actor.id));
+    assert.equal((await api('GET', '/domicilios/repartidores', cajero.jwt)).status, 403);
+    const sinTomarAdmin = await api('GET', '/domicilios/pedidos/disponibles?limit=15', admin.jwt);
+    assert.equal(sinTomarAdmin.body.data.find((p) => p.id === pedido.id)?.estado, EstadoPedidoDomicilio.NUEVO);
     const cajaAntesFactura = await CajaService.obtenerCajaActual(sucursal.id, false);
 
     // 2. CHEF pasa NUEVO -> EN_PREPARACION -> LISTO y sincroniza comanda (LISTA)
@@ -406,6 +412,10 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(rAsig.status, 200);
     const segundaToma = await api('POST', `/domicilios/pedidos/${pedido.id}/tomar`, repartidor2.jwt);
     assert.equal(segundaToma.status, 409);
+    const colaTrasToma = await api('GET', '/domicilios/pedidos/disponibles?limit=15', admin.jwt);
+    assert.ok(!colaTrasToma.body.data.some((p) => p.id === pedido.id));
+    const tomados = await api('GET', '/domicilios/pedidos?tomados=true', admin.jwt);
+    assert.equal(tomados.body.data.find((p) => p.id === pedido.id)?.repartidor.id, repartidor1.actor.id);
 
     const rep2Listado = await api('GET', '/domicilios/pedidos', repartidor2.jwt);
     assert.equal(rep2Listado.status, 200);

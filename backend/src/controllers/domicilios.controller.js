@@ -124,6 +124,15 @@ class DomiciliosController {
   }
 
   // --- Repartidores y pedidos ---
+  static async listarRepartidores(req, res, next) {
+    try {
+      const { items, meta } = await DomiciliosService.listarRepartidores(req.user.sucursalId, req.query);
+      res.json({ ok: true, data: items, meta });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async listarPedidos(req, res, next) {
     try {
       const { items, resumen, serverTime, meta } = await DomiciliosService.listar(req.user, req.query);

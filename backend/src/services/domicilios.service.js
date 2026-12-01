@@ -24,6 +24,7 @@ const {
   PedidoDomicilioHistorial,
   Platillo,
   RecetaIngrediente,
+  Rol,
   TipoMovimientoCaja,
   TipoServicio,
   Usuario,
@@ -459,6 +460,19 @@ async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items) {
  * - Integraciones con apps de terceros: crear adaptador que invoque `DomiciliosService.crearPedido`
  */
 class DomiciliosService {
+  static async listarRepartidores(sucursalId, query) {
+    const { page, limit, skip } = parsePagination(query.page, query.limit, 15, 50);
+    const { rows, count } = await Usuario.findAndCountAll({
+      where: { sucursalId },
+      include: [{ model: Rol, as: 'rol', attributes: [], where: { codigo: 'REPARTIDOR' } }],
+      attributes: ['id', 'nombreCompleto', 'username', 'activo'],
+      order: [['activo', 'DESC'], ['nombreCompleto', 'ASC'], ['id', 'ASC']],
+      offset: skip,
+      limit,
+    });
+    return { items: rows, meta: buildPaginationMeta(count, page, limit) };
+  }
+
   static async listar(user, query = {}) {
     const { sucursalId } = user;
     const { page, limit, skip } = parsePagination(query.page, query.limit, 20, 50);
@@ -473,6 +487,8 @@ class DomiciliosService {
       where.repartidorId = user.id;
     } else if (query.repartidorId) {
       where.repartidorId = Number(query.repartidorId);
+    } else if (query.tomados === 'true') {
+      where.repartidorId = { [Op.not]: null };
     }
 
     if (query.estado) {
@@ -896,11 +912,17 @@ class DomiciliosService {
   }
 
   static async listarDisponiblesRepartidor(user, query) {
-    if (user.rolCodigo !== 'REPARTIDOR') throw new ForbiddenError('Vista exclusiva del Repartidor');
+    const esAdmin = user.rolCodigo === 'ADMIN' && user.permisos.includes('domicilios:ver');
+    if (user.rolCodigo !== 'REPARTIDOR' && !esAdmin) throw new ForbiddenError('Vista exclusiva de reparto');
     const { page, limit, skip } = parsePagination(query.page, query.limit, 20, 50);
     const { rows, count } = await PedidoDomicilio.findAndCountAll({
-      where: { sucursalId: user.sucursalId, tipoEntrega: 'DELIVERY', estado: 'LISTO', repartidorId: null },
-      attributes: ['id', 'numeroPedido', 'total', 'createdAt'],
+      where: {
+        sucursalId: user.sucursalId,
+        tipoEntrega: 'DELIVERY',
+        estado: esAdmin ? { [Op.in]: ['NUEVO', 'EN_PREPARACION', 'LISTO'] } : EstadoPedidoDomicilio.LISTO,
+        repartidorId: null,
+      },
+      attributes: ['id', 'numeroPedido', 'total', 'createdAt', 'estado'],
       include: [{ model: ZonaEntrega, as: 'zonaEntrega', attributes: ['nombre'] }],
       order: [['updatedAt', 'DESC'], ['id', 'DESC']],
       offset: skip,
@@ -909,7 +931,7 @@ class DomiciliosService {
     return {
       items: rows.map((p) => ({
         id: p.id, numeroPedido: p.numeroPedido, total: Number(p.total),
-        zonaNombre: p.zonaEntrega?.nombre ?? '', createdAt: p.createdAt,
+          zonaNombre: p.zonaEntrega?.nombre ?? '', createdAt: p.createdAt, estado: p.estado,
       })),
       meta: buildPaginationMeta(count, page, limit),
     };
