@@ -24,6 +24,7 @@ const crearIngredienteSchema = z.object({
     unidadStockMinimo: z.enum(['lb', 'oz']).default('lb'),
     stockInicial: numeroDecimal.pipe(z.number().min(0)).optional(),
     unidadStockInicial: z.enum(['lb', 'oz']).optional().default('lb'),
+    piezasPorLibra: numeroDecimal.pipe(z.number().min(0.0001).max(100000)).optional(),
     precioPorLb: numeroDecimal.pipe(z.number().min(0.01, 'Indica un costo por libra mayor que cero').max(99999999.99)),
 });
 const actualizarIngredienteSchema = z.object({

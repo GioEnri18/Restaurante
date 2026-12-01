@@ -63,7 +63,9 @@ export interface TotalesResumenIngrediente {
 }
 
 export interface ResumenIngrediente {
-  ingrediente: Pick<IngredienteModel, 'id' | 'codigo' | 'nombre' | 'stockActualOz' | 'costoPromedioOz'>;
+  ingrediente: Pick<IngredienteModel, 'id' | 'codigo' | 'nombre' | 'stockActualOz' | 'costoPromedioOz'> & {
+    piezasActualesEstimadas?: number | null;
+  };
   totales: TotalesResumenIngrediente & { stockInicialOz: number | null };
   dias: Array<TotalesResumenIngrediente & { fecha: string }>;
 }
@@ -74,6 +76,7 @@ export interface BalanceIngrediente {
   codigo: string;
   activo: boolean;
   stockActualOz: number;
+  piezasActualesEstimadas?: number | null;
   stockCierreOz: number | null;
   costoActualLb: number;
   valorActual: number | null;
@@ -170,6 +173,7 @@ export const inventarioService = {
     unidadStockMinimo: UnidadMedida;
     stockInicial?: number;
     unidadStockInicial?: UnidadMedida;
+    piezasPorLibra?: number;
     precioPorLb?: number;
   }): Promise<IngredienteModel> {
     const res = await httpClient.post<unknown>('/inventario/ingredientes', payload);

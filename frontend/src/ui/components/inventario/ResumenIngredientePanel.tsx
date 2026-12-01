@@ -139,6 +139,9 @@ export function ResumenIngredientePanel({ ingredienteInicial = null, rangoInicia
             <div className="rounded-xl bg-slate-100 p-3">
               <dt className="text-xs font-semibold text-slate-600">Existencia actual</dt>
               <dd className="font-bold">{cantidad(datos.ingrediente.stockActualOz)}</dd>
+              {datos.ingrediente.piezasActualesEstimadas != null && (
+                <dd className="text-xs font-semibold">{formatoCantidad.format(datos.ingrediente.piezasActualesEstimadas)} piezas aprox.</dd>
+              )}
               <dd className="text-xs">Inicio {cantidad(totales.stockInicialOz)} · Cierre {cantidad(totales.stockCierreOz)}</dd>
             </div>
             <div className="rounded-xl bg-sky-50 p-3">

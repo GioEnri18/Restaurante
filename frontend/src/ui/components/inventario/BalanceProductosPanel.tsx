@@ -96,6 +96,9 @@ export function BalanceProductosPanel() {
                     <td><button type="button" onClick={() => setDetalle(i)} className="font-bold text-brand-800 hover:underline">{i.nombre}</button>
                       <div className="text-xs text-slate-500">{i.codigo}{i.activo ? '' : ' · Inactivo'}</div></td>
                     <td><strong>{peso(i.stockActualOz)}</strong> · {dinero(i.valorActual)}
+                      {i.piezasActualesEstimadas != null && (
+                        <div className="text-xs font-semibold text-slate-700">{cantidades.format(i.piezasActualesEstimadas)} piezas aprox.</div>
+                      )}
                       <div className="text-xs text-slate-500">Al cierre {peso(i.stockCierreOz)}</div></td>
                     <td>{dinero(i.costoActualLb)}</td>
                     <td>{peso(i.comprasOz)} · {dinero(i.costoCompras)}</td>

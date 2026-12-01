@@ -120,6 +120,9 @@ class InventarioService {
             const costoPromedioOz = precioPorLb > 0
                 ? UnitConversionService.pricePerLbToCostPerOz(precioPorLb)
                 : 0;
+            const ozPorUnidad = input.piezasPorLibra === undefined
+                ? null
+                : Number((UnitConversionService.FACTOR_LB_A_OZ / input.piezasPorLibra).toFixed(8));
             const ingrediente = await Ingrediente.create({
                 sucursalId: user.sucursalId,
                 proveedorId: input.proveedorId ?? null,
@@ -128,6 +131,7 @@ class InventarioService {
                 stockActualOz: stockInicialOz,
                 stockMinimoOz,
                 costoPromedioOz,
+                ozPorUnidad,
             }, { transaction: tx });
             if (stockInicialOz > 0) {
                 await InventarioMovimiento.create({
@@ -155,6 +159,7 @@ class InventarioService {
                     stockActualOz: stockInicialOz,
                     stockMinimoOz,
                     costoPromedioOz,
+                    piezasPorLibra: input.piezasPorLibra ?? null,
                 },
                 codigoMotivo: CODIGOS_MOTIVO_AUDITORIA.AJUSTE_DE_CONTEO,
                 motivo: 'Creación de ingrediente',

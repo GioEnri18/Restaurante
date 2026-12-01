@@ -194,6 +194,7 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
       },
     });
     const sonido = vi.spyOn(soundUtil, 'reproducirCampanaOrden').mockReturnValue(true);
+    const repetir = vi.spyOn(window, 'setInterval');
     const listarCaja = vi.spyOn(domiciliosService, 'listarPedidos');
     vi.spyOn(domiciliosService, 'listarDisponibles')
       .mockResolvedValueOnce({
@@ -205,6 +206,7 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
     render(<MemoryRouter><DomiciliosBell /></MemoryRouter>);
     await screen.findByRole('button', { name: 'Pedidos disponibles para repartir (1)' });
     expect(sonido).toHaveBeenCalledOnce();
+    expect(repetir).toHaveBeenCalledWith(expect.any(Function), 2_000);
     expect(listarCaja).not.toHaveBeenCalled();
     window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
     await screen.findByRole('button', { name: 'Pedidos disponibles para repartir (0)' });

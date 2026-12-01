@@ -23,7 +23,7 @@ async function resumenIngrediente(sucursalId, ingredienteId, filtros) {
   // sus importes registrados, sin recalcularlos con el costo promedio actual.
   const filas = await sequelize.query(`
     WITH ingrediente AS (
-      SELECT id, codigo, nombre, stock_actual_oz, costo_promedio_oz
+      SELECT id, codigo, nombre, stock_actual_oz, costo_promedio_oz, oz_por_unidad
       FROM ingredientes WHERE id = :ingredienteId AND sucursal_id = :sucursalId
     ), dias AS (
       SELECT generate_series(CAST(:inicio AS date)::timestamp, CAST(:fin AS date)::timestamp, INTERVAL '1 day')::date AS dia
@@ -88,6 +88,7 @@ async function resumenIngrediente(sucursalId, ingredienteId, filtros) {
       ) AS inicial FROM ingrediente i
     )
     SELECT i.id, i.codigo, i.nombre, i.stock_actual_oz AS "stockActualOz", i.costo_promedio_oz AS "costoPromedioOz",
+      ROUND(i.stock_actual_oz / i.oz_por_unidad, 2) AS "piezasActualesEstimadas",
       d.dia::text AS fecha, a.inicial AS "stockInicialOz",
       a.inicial + COALESCE(SUM(k.variacion) OVER (ORDER BY d.dia), 0) AS "stockCierreOz",
       c.cantidad AS "comprasOz", c.costo AS "costoCompras", k.consumo AS "consumoOz", k.costo_consumo AS "costoConsumo",
@@ -130,6 +131,7 @@ async function resumenIngrediente(sucursalId, ingredienteId, filtros) {
     ingrediente: {
       id: primera.id, codigo: primera.codigo, nombre: primera.nombre,
       stockActualOz: Number(primera.stockActualOz), costoPromedioOz: Number(primera.costoPromedioOz),
+      piezasActualesEstimadas: primera.piezasActualesEstimadas === null ? null : Number(primera.piezasActualesEstimadas),
     },
     totales: {
       ...totales,
@@ -146,7 +148,7 @@ async function balanceIngredientes(sucursalId, filtros) {
   const { page, limit, skip } = parsePagination(filtros.page, 15, 15);
   const [resultado] = await sequelize.query(`
     WITH filtrados AS (
-      SELECT id, codigo, nombre, activo, stock_actual_oz, costo_promedio_oz
+      SELECT id, codigo, nombre, activo, stock_actual_oz, costo_promedio_oz, oz_por_unidad
       FROM ingredientes
       WHERE sucursal_id = :sucursalId AND (nombre ILIKE :busqueda OR codigo ILIKE :busqueda)
     ), pagina AS (
@@ -175,6 +177,7 @@ async function balanceIngredientes(sucursalId, filtros) {
       GROUP BY m.ingrediente_id
     ), balance AS (
       SELECT i.id, i.codigo, i.nombre, i.activo, i.stock_actual_oz AS "stockActualOz",
+        ROUND(i.stock_actual_oz / i.oz_por_unidad, 2) AS "piezasActualesEstimadas",
         ROUND(i.costo_promedio_oz * 16, 2) AS "costoActualLb",
         CASE WHEN i.stock_actual_oz >= 0 THEN ROUND(i.stock_actual_oz * i.costo_promedio_oz, 2) END AS "valorActual",
         COALESCE(cierre.stock_nuevo_oz, posterior.stock_anterior_oz,

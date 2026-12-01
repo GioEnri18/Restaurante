@@ -874,9 +874,14 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
   });
 
   it('registra libras y onzas con piezas, descuenta la porción y limita el historial de Caja al día propio', async () => {
-    const alitas = await Ingrediente.create({
-      sucursalId: sucursal.id, codigo: 'ALI-QA', nombre: 'Alitas QA', stockActualOz: 0, costoPromedioOz: 1,
+    const alta = await api('POST', '/inventario/ingredientes', admin.jwt, {
+      codigo: 'ALI-QA', nombre: 'Alitas QA', stockInicial: 0, stockMinimo: 2,
+      unidadStockMinimo: 'lb', precioPorLb: 16, piezasPorLibra: 8,
     });
+    assert.equal(alta.status, 201);
+    const alitas = alta.body.data;
+    assert.equal(alitas.ozPorUnidad, 2);
+    assert.equal(Number((await Ingrediente.findByPk(alitas.id)).ozPorUnidad), 2);
     const proveedor = await Proveedor.create({ sucursalId: sucursal.id, nombre: 'Proveedor QA alitas' });
     await Compra.create({
       sucursalId: sucursal.id, proveedorId: proveedor.id, usuarioId: cajero.actor.id, total: 0,
@@ -917,6 +922,12 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     });
     assert.equal(venta.status, 201, venta.body?.error?.message);
     assert.equal(Number((await Ingrediente.findByPk(alitas.id)).stockActualOz), 32.5);
+    const balancePiezas = await api('GET', '/inventario/balance-ingredientes?search=ALI-QA', admin.jwt);
+    assert.equal(balancePiezas.status, 200);
+    assert.equal(balancePiezas.body.data[0].piezasActualesEstimadas, 13);
+    const resumenPiezas = await api('GET', `/inventario/ingredientes/${alitas.id}/resumen`, admin.jwt);
+    assert.equal(resumenPiezas.status, 200);
+    assert.equal(resumenPiezas.body.data.ingrediente.piezasActualesEstimadas, 13);
   });
 
   it('soporta polling incremental ?desde=, reportes de domicilios y cierre de caja exacto tras liquidar', async () => {
