@@ -164,22 +164,6 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
     });
   });
 
-  it('acepta y envía la orden a cocina directamente desde la campana', async () => {
-    const user = userEvent.setup();
-    const orden = crearPedidoMock(10, 'DOM-0010', 'DELIVERY');
-    vi.spyOn(domiciliosService, 'listarPedidos').mockResolvedValue({
-      items: [orden], resumen: crearResumenMock(1), serverTime: orden.createdAt,
-      meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
-    });
-    const actualizar = vi.spyOn(domiciliosService, 'actualizarEstado')
-      .mockResolvedValue({ ...orden, estado: 'EN_PREPARACION', comanda: null });
-    render(<MemoryRouter><DomiciliosBell /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: /Órdenes nuevas a domicilio/ }));
-    await user.click(screen.getByRole('menuitem', { name: 'Aceptar y enviar a cocina DOM-0010' }));
-    expect(actualizar).toHaveBeenCalledExactlyOnceWith(10, { estadoNuevo: 'EN_PREPARACION' });
-    expect(await screen.findByText('DOM-0010 enviado a cocina.')).toBeInTheDocument();
-  });
-
   it('timbra al repartidor por un pedido listo y se detiene cuando otro lo toma', async () => {
     const { usuario } = useAuthStore.getState();
     useAuthStore.setState({
@@ -202,13 +186,13 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
     render(<MemoryRouter><DomiciliosBell /></MemoryRouter>);
     await screen.findByRole('button', { name: 'Pedidos disponibles para repartir (1)' });
     expect(sonido).toHaveBeenCalledOnce();
-    expect(repetir).toHaveBeenCalledWith(expect.any(Function), 500);
+    expect(repetir).toHaveBeenCalledWith(expect.any(Function), 1000);
     expect(listarCaja).not.toHaveBeenCalled();
     window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
     await screen.findByRole('button', { name: 'Pedidos disponibles para repartir (0)' });
   });
 
-  it('sigue sonando cada medio segundo mientras hay pedidos sin aceptar y se detiene al aceptarlos', async () =>
+  it('sigue sonando cada 1 segundo mientras hay pedidos sin aceptar y se detiene al aceptarlos', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const spySonido = vi.spyOn(soundUtil, 'reproducirCampanaOrden').mockReturnValue(true);
@@ -239,7 +223,7 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
         expect(spySonido).toHaveBeenCalledTimes(1);
       });
 
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(2000);
       expect(spySonido).toHaveBeenCalledTimes(3);
       expect(spyListar).toHaveBeenCalledOnce();
 

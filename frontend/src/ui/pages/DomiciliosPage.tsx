@@ -435,16 +435,18 @@ export const DomiciliosPage: React.FC = () => {
               >
                 Zonas de entrega
               </button>
+              {canConfigurar && (
+                <button
+                  type="button"
+                  onClick={() => setSearchParams({ tab: 'recargo' })}
+                  className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
+                    tab === 'recargo' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                  }`}
+                >
+                  Precios a domicilio
+                </button>
+              )}
               <button
-                type="button"
-                onClick={() => setSearchParams({ tab: 'recargo' })}
-                className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
-                  tab === 'recargo' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-                }`}
-              >
-                Precios a domicilio
-              </button>}
-              {canConfigurar && <button
                 type="button"
                 onClick={() => setSearchParams({ tab: 'clientes' })}
                 className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
