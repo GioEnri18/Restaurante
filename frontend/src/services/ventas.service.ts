@@ -89,7 +89,7 @@ export const ventasService = {
     descripcion?: string;
     precioVenta: number;
     disponible?: boolean;
-    receta?: Array<{ ingredienteId: number; cantidadOz: number }>;
+    receta?: Array<{ ingredienteId: number; cantidadOz?: number; cantidadUnidades?: number }>;
   }) {
     return httpClient.post<{ id: number }>('/ventas/platillos', payload);
   },
@@ -109,7 +109,7 @@ export const ventasService = {
       precioVenta?: number;
       disponible?: boolean;
       motivo?: string;
-      receta?: Array<{ ingredienteId: number; cantidadOz: number }>;
+      receta?: Array<{ ingredienteId: number; cantidadOz?: number; cantidadUnidades?: number }>;
     },
   ) {
     return httpClient.put(`/ventas/platillos/${id}`, payload);

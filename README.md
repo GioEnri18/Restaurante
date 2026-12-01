@@ -84,7 +84,7 @@ Sistema de Punto de Venta (POS) diseñado para restaurantes en Guatemala, con co
      - `ENABLE_PUBLIC_ORDERS` (default `false`): habilita el portal público sin login (`/api/v1/public/*`). Requiere **ambos** (`ENABLE_DELIVERY=true` y `ENABLE_PUBLIC_ORDERS=true`); activar solo `ENABLE_DELIVERY` no expone ningún endpoint anónimo.
      - `DELIVERY_BLOQUEAR_CIERRE_CON_PENDIENTES` (default `true`): impide cerrar la caja mientras existan pedidos `CONTRA_ENTREGA` entregados sin liquidar.
      - `DELIVERY_CLIENTE_BUSQUEDA_WINDOW_MS` (`60000`), `DELIVERY_CLIENTE_BUSQUEDA_MAX` (`30`), `DELIVERY_CLIENTE_BUSQUEDA_LIMIT` (`5`): rate limit y tope de resultados en búsqueda de clientes por teléfono.
-     - `DELIVERY_TRACKING_TTL_HORAS` (default `24`): horas de vigencia del enlace público de seguimiento después de finalizar la orden.
+     - El enlace de seguimiento vence tres horas después de finalizar el pedido o cuando el cliente confirma la recepción. La variable anterior `DELIVERY_TRACKING_TTL_HORAS` ya no controla este plazo.
    - **Auditoría de investigación:**
      - `AUDIT_IMPACTO_ALTO_Q` (default `500`): monto en Quetzales a partir del cual egresos, mermas, ajustes o compras escalan a severidad `ALTA`.
      - `AUDIT_DIFERENCIA_CAJA_ALTA_Q` (default `50`): diferencia de arqueo de caja (`|contado - esperado|`) en Quetzales que escala a `ALTA`.

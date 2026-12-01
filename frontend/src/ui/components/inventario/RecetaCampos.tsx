@@ -1,12 +1,8 @@
 import { useState } from 'react';
 import { IngredienteModel } from '../../../models';
 import { formatCurrency } from '../../../utils/formatters';
+import type { LineaRecetaForm } from '../../../utils/receta';
 import { Field } from '../common/Field';
-
-export interface LineaRecetaForm {
-  ingredienteId: number;
-  cantidadOz: string;
-}
 
 interface Props {
   ingredientes: IngredienteModel[];
@@ -22,7 +18,8 @@ export function RecetaCampos({ ingredientes, lineas, onChange }: Props) {
   );
   const costo = lineas.reduce((total, linea) => {
     const ingrediente = ingredientes.find((item) => item.id === linea.ingredienteId);
-    return total + (ingrediente?.costoPromedioOz ?? 0) * Number(linea.cantidadOz);
+    const peso = Number(linea.cantidad) * (linea.porPiezas ? ingrediente?.ozPorUnidad ?? 0 : 1);
+    return total + (ingrediente?.costoPromedioOz ?? 0) * peso;
   }, 0);
 
   return (
@@ -39,15 +36,24 @@ export function RecetaCampos({ ingredientes, lineas, onChange }: Props) {
             <span className="flex-1 text-sm">
               {nombre}{!ingrediente?.costoPromedioOz && ' (sin costo válido)'}
             </span>
-            <Field label={`Onzas de ${nombre}`} srOnlyLabel required>
+            {Boolean(ingrediente?.ozPorUnidad) && (
+              <select aria-label={`Medida de ${nombre}`} value={linea.porPiezas ? 'piezas' : 'oz'}
+                onChange={(event) => onChange(lineas.map((item) => item.ingredienteId === linea.ingredienteId
+                  ? { ...item, porPiezas: event.target.value === 'piezas', cantidad: '' } : item))}
+                className="min-h-11 rounded-xl border border-slate-300 px-2 text-sm">
+                <option value="oz">Onzas</option>
+                <option value="piezas">Piezas</option>
+              </select>
+            )}
+            <Field label={`${linea.porPiezas ? 'Piezas' : 'Onzas'} de ${nombre}`} srOnlyLabel required>
               <input
                 type="number"
-                min="0.0001"
-                step="0.0001"
-                value={linea.cantidadOz}
+                min={linea.porPiezas ? 1 : 0.0001}
+                step={linea.porPiezas ? 1 : 0.0001}
+                value={linea.cantidad}
                 onChange={(event) => onChange(lineas.map((item) =>
                   item.ingredienteId === linea.ingredienteId
-                    ? { ...item, cantidadOz: event.target.value }
+                    ? { ...item, cantidad: event.target.value }
                     : item,
                 ))}
                 className="min-h-[44px] w-28 rounded-xl border border-slate-300 px-2 text-sm"
@@ -81,7 +87,9 @@ export function RecetaCampos({ ingredientes, lineas, onChange }: Props) {
           type="button"
           disabled={!seleccion || lineas.length >= 50}
           onClick={() => {
-            onChange([...lineas, { ingredienteId: Number(seleccion), cantidadOz: '1' }]);
+            onChange([...lineas, { ingredienteId: Number(seleccion), cantidad: '1',
+              porPiezas: Boolean(ingredientes.find((item) => item.id === Number(seleccion))?.ozPorUnidad),
+            }]);
             setSeleccion('');
           }}
           className="min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-semibold disabled:opacity-50"

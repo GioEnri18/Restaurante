@@ -12,6 +12,7 @@ const {
   CajaMovimiento,
   Categoria,
   Comanda,
+  Compra,
   EstadoComanda,
   EstadoFactura,
   EstadoPedidoDomicilio,
@@ -24,6 +25,7 @@ const {
   PedidoDomicilio,
   PedidoDomicilioHistorial,
   Platillo,
+  Proveedor,
   RecetaIngrediente,
   Rol,
   Sucursal,
@@ -40,7 +42,7 @@ const { FacturasService } = require('../src/services/facturas.service');
 const { obtenerPermisosEfectivos } = require('../src/services/permisos.service');
 const { ReportesService } = require('../src/services/reportes.service');
 const { ZonasEntregaService } = require('../src/services/zonas-entrega.service');
-const { toIsoDateInTimezone } = require('../src/shared/utils/dates');
+const { toIsoDateInTimezone, nowInTimezone } = require('../src/shared/utils/dates');
 
 /**
  * Suite de integración integral del módulo de Servicio a Domicilio (PostgreSQL + API HTTP).
@@ -373,9 +375,25 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     const repartidoresAdmin = await api('GET', '/domicilios/repartidores?limit=15', admin.jwt);
     assert.equal(repartidoresAdmin.status, 200);
     assert.ok(repartidoresAdmin.body.data.some((r) => r.id === repartidor1.actor.id));
-    assert.equal((await api('GET', '/domicilios/repartidores', cajero.jwt)).status, 403);
+    const repartidoresCaja = await api('GET', '/domicilios/repartidores?limit=15', cajero.jwt);
+    assert.equal(repartidoresCaja.status, 200);
+    assert.ok(repartidoresCaja.body.data.some((r) => r.id === repartidor1.actor.id));
+    assert.equal((await api('GET', '/domicilios/repartidores', repartidor1.jwt)).status, 403);
+    assert.equal((await api('GET', '/domicilios/repartidores', auditor.jwt)).status, 403);
     const sinTomarAdmin = await api('GET', '/domicilios/pedidos/disponibles?limit=15', admin.jwt);
     assert.equal(sinTomarAdmin.body.data.find((p) => p.id === pedido.id)?.estado, EstadoPedidoDomicilio.NUEVO);
+    const sinTomarCaja = await api('GET', '/domicilios/pedidos/disponibles?limit=15', cajero.jwt);
+    assert.equal(sinTomarCaja.status, 200);
+    assert.equal(sinTomarCaja.body.data.find((p) => p.id === pedido.id)?.estado, EstadoPedidoDomicilio.NUEVO);
+    assert.equal((await api('GET', '/domicilios/zonas', cajero.jwt)).status, 200);
+    const clientesCaja = await api('GET', '/domicilios/clientes?search=Carlos', cajero.jwt);
+    assert.equal(clientesCaja.status, 200);
+    assert.ok(clientesCaja.body.data.some((c) => c.id === pedido.clienteId));
+    assert.equal((await api('GET', '/domicilios/clientes', repartidor1.jwt)).status, 403);
+    assert.equal((await api('POST', '/domicilios/zonas', cajero.jwt, {})).status, 403);
+    assert.equal((await api('PATCH', `/domicilios/clientes/${pedido.clienteId}/bloqueo-web`, cajero.jwt, {
+      bloqueado: true, motivo: 'Prueba del permiso de edición',
+    })).status, 403);
     const cajaAntesFactura = await CajaService.obtenerCajaActual(sucursal.id, false);
 
     // 2. CHEF pasa NUEVO -> EN_PREPARACION -> LISTO y sincroniza comanda (LISTA)
@@ -422,6 +440,9 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.ok(!colaTrasToma.body.data.some((p) => p.id === pedido.id));
     const tomados = await api('GET', '/domicilios/pedidos?tomados=true', admin.jwt);
     assert.equal(tomados.body.data.find((p) => p.id === pedido.id)?.repartidor.id, repartidor1.actor.id);
+    const tomadosCaja = await api('GET', `/domicilios/pedidos?tomados=true&repartidorId=${repartidor1.actor.id}`, cajero.jwt);
+    assert.equal(tomadosCaja.status, 200);
+    assert.equal(tomadosCaja.body.data.find((p) => p.id === pedido.id)?.repartidor.id, repartidor1.actor.id);
 
     const rep2Listado = await api('GET', '/domicilios/pedidos', repartidor2.jwt);
     assert.equal(rep2Listado.status, 200);
@@ -709,6 +730,8 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(segRes.status, 200);
     assert.equal(segRes.body.data.numeroPedido, seg.numeroPedido);
     assert.ok(!JSON.stringify(segRes.body.data).includes('55229911'), 'Seguimiento público no debe exponer teléfono');
+    const rutaRecepcion = `/public/pedidos/${seg.trackingToken}/recibido`;
+    assert.equal((await api('POST', rutaRecepcion, null)).status, 409);
 
     // 4. Aparece en el tablero del POS con filtro tipoEntrega=LLEVAR&origen=WEB y aún sin comanda
     const tableroWeb = await api('GET', '/domicilios/pedidos?tipoEntrega=LLEVAR&origen=WEB', cajero.jwt);
@@ -733,6 +756,14 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
       estadoNuevo: EstadoPedidoDomicilio.ENTREGADO,
     });
     assert.equal(rEnt.status, 200);
+    const seguimientoEntregado = await api('GET', `/public/pedidos/${seg.trackingToken}`, null);
+    assert.equal(seguimientoEntregado.status, 200);
+    assert.equal(seguimientoEntregado.body.data.trackingTtlHoras, 3);
+    assert.equal(Date.parse(seguimientoEntregado.body.data.trackingExpiraEn) -
+      Date.parse(seguimientoEntregado.body.data.entregadoEn), 3 * 60 * 60 * 1000);
+    assert.equal((await api('POST', rutaRecepcion, null)).status, 200);
+    assert.equal((await api('GET', `/public/pedidos/${seg.trackingToken}`, null)).status, 404);
+    assert.ok((await PedidoDomicilio.findByPk(pedidoPos.id)).clienteRecibidoEn);
 
     // 6. Liquidar en caja -> genera venta tipoServicio=LLEVAR y costoEnvio=0
     const rLiq = await api('POST', `/domicilios/pedidos/${pedidoPos.id}/liquidar`, cajero.jwt, {
@@ -771,6 +802,137 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     const cajaFinal = await CajaService.obtenerCajaActual(sucursal.id, false);
     assert.equal(cajaFinal.montoEsperadoEfectivo, cajaAntes.montoEsperadoEfectivo);
     assert.equal(Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz), stockAntes - 8);
+  });
+
+  it('cuadra por ingrediente compras, consumo vendido, merma y existencias del día', async () => {
+    const aguacate = await Ingrediente.create({
+      sucursalId: sucursal.id, codigo: 'AG-QA', nombre: 'Aguacate QA', stockActualOz: 20, costoPromedioOz: 2.5,
+    });
+    const proveedor = await Proveedor.create({ sucursalId: sucursal.id, nombre: 'Proveedor QA inventario' });
+    const plato = await Platillo.create({
+      sucursalId: sucursal.id, categoriaId: categoria.id, sku: 'AG-QA', nombre: 'Platillo QA con aguacate',
+      precioVenta: 80, disponible: true, activo: true,
+    });
+    await RecetaIngrediente.create({ platilloId: plato.id, ingredienteId: aguacate.id, cantidadOz: 8 });
+    const compra = await api('POST', '/inventario/compras', admin.jwt, {
+      proveedorId: proveedor.id, items: [{ ingredienteId: aguacate.id, cantidad: 1, unidad: 'lb', precioUnitario: 40 }],
+    });
+    assert.equal(compra.status, 201);
+    const venta = await api('POST', '/domicilios/pedidos', cajero.jwt, {
+      idempotencyKey: crypto.randomUUID(), zonaEntregaId: zonaActiva.id,
+      modalidadPago: ModalidadPagoDomicilio.PREPAGADO, metodoPago: MetodoPago.EFECTIVO, montoRecibido: 95,
+      cliente: { nombre: 'Cliente QA ingrediente', telefono: '55509201' },
+      direccionNueva: { direccion: 'Dirección ficticia zona 10' },
+      items: [{ platilloId: plato.id, cantidad: 1 }],
+    });
+    assert.equal(venta.status, 201);
+    const merma = await api('POST', '/mermas', admin.jwt, {
+      ingredienteId: aguacate.id, cantidad: 4, unidad: 'oz', motivo: 'DANO',
+    });
+    assert.equal(merma.status, 201);
+
+    const hoy = nowInTimezone();
+    const fecha = hoy.toISODate();
+    const ruta = `/inventario/ingredientes/${aguacate.id}/resumen?fechaDesde=${fecha}&fechaHasta=${fecha}`;
+    const reporte = await api('GET', ruta, admin.jwt);
+    assert.equal(reporte.status, 200, reporte.body?.message ?? reporte.body?.error?.message);
+    const { dias, totales, ingrediente: inv } = reporte.body.data;
+    assert.equal(inv.stockActualOz, 24);
+    assert.equal(dias.length, 1);
+    assert.equal(dias[0].fecha, fecha);
+    assert.equal(totales.stockInicialOz, 20);
+    assert.equal(totales.stockCierreOz, 24);
+    assert.equal(totales.comprasOz, 16);
+    assert.equal(totales.costoCompras, 40);
+    assert.equal(totales.consumoOz, 8);
+    assert.equal(totales.costoConsumo, 20);
+    assert.equal(totales.mermaOz, 4);
+    assert.equal(totales.costoMerma, 10);
+    assert.equal(totales.ventasCantidad, 1);
+    assert.equal(totales.ventasVinculadas, 71.43);
+    assert.equal(totales.resultadoEstimado, 41.43);
+    const semana = await api('GET',
+      `/inventario/ingredientes/${aguacate.id}/resumen?fechaDesde=${hoy.minus({ days: 6 }).toISODate()}&fechaHasta=${fecha}`, admin.jwt);
+    assert.equal(semana.status, 200);
+    assert.equal(semana.body.data.dias.length, 7);
+    assert.equal(semana.body.data.dias.reduce((suma, dia) => suma + dia.mermaOz, 0), totales.mermaOz);
+    assert.equal(semana.body.data.totales.resultadoEstimado, totales.resultadoEstimado);
+    assert.equal((await api('GET', ruta, repartidor1.jwt)).status, 403);
+    const segundaCompra = await api('POST', '/inventario/compras', admin.jwt, {
+      proveedorId: proveedor.id, items: [{ ingredienteId: aguacate.id, cantidad: 8, unidad: 'oz', precioUnitario: 3 }],
+    });
+    assert.equal(segundaCompra.status, 201);
+    const rutaBalance = `/inventario/balance-ingredientes?search=AG-QA&fechaDesde=${fecha}&fechaHasta=${fecha}`;
+    const balance = await api('GET', rutaBalance, admin.jwt);
+    assert.equal(balance.status, 200, balance.body?.error?.message);
+    assert.equal(balance.body.meta.total, 1);
+    const fila = balance.body.data[0];
+    assert.equal(fila.stockActualOz, 32);
+    assert.equal(fila.stockCierreOz, 32);
+    assert.equal(fila.costoCompras, 64);
+    assert.equal(fila.costoMedioCompraLb, 42.67);
+    assert.equal(fila.primerPrecioLb, 40);
+    assert.equal(fila.ultimoPrecioLb, 48);
+    assert.equal(fila.consumoOz, 8);
+    assert.equal(fila.mermaOz, 4);
+    assert.equal((await api('GET', rutaBalance, repartidor1.jwt)).status, 403);
+  });
+
+  it('registra libras y onzas con piezas, descuenta la porción y limita el historial de Caja al día propio', async () => {
+    const alta = await api('POST', '/inventario/ingredientes', admin.jwt, {
+      codigo: 'ALI-QA', nombre: 'Alitas QA', stockInicial: 0, stockMinimo: 2,
+      unidadStockMinimo: 'lb', precioPorLb: 16, piezasPorLibra: 8,
+    });
+    assert.equal(alta.status, 201);
+    const alitas = alta.body.data;
+    assert.equal(alitas.ozPorUnidad, 2);
+    assert.equal(Number((await Ingrediente.findByPk(alitas.id)).ozPorUnidad), 2);
+    const proveedor = await Proveedor.create({ sucursalId: sucursal.id, nombre: 'Proveedor QA alitas' });
+    await Compra.create({
+      sucursalId: sucursal.id, proveedorId: proveedor.id, usuarioId: cajero.actor.id, total: 0,
+      fechaCompra: nowInTimezone().minus({ days: 1 }).toJSDate(),
+    });
+    await Compra.create({ sucursalId: sucursal.id, proveedorId: proveedor.id, usuarioId: admin.actor.id, total: 0 });
+    const selector = await api('GET', '/inventario/proveedores', cajero.jwt);
+    assert.equal(selector.status, 200);
+    assert.deepEqual(Object.keys(selector.body.data.find((p) => p.id === proveedor.id)).sort(), ['id', 'nombre']);
+    const comprar = (cantidad, unidad, precioUnitario, cantidadUnidades) => api('POST', '/inventario/compras', cajero.jwt, {
+      proveedorId: proveedor.id,
+      items: [{ ingredienteId: alitas.id, cantidad, unidad, precioUnitario, cantidadUnidades }],
+    });
+    const primero = await comprar(2, 'lb', 16, 12);
+    const segundo = await comprar(8, 'oz', 1, 4);
+    assert.equal(primero.status, 201);
+    assert.equal(segundo.status, 201);
+    assert.equal(primero.body.data.detalles[0].cantidadUnidades, 12);
+    assert.equal(segundo.body.data.detalles[0].cantidadUnidades, 4);
+    assert.equal((await comprar(8, 'oz', 1)).status, 400);
+    const entradas = await api('GET', '/inventario/compras', cajero.jwt);
+    assert.equal(entradas.status, 200);
+    assert.deepEqual(entradas.body.data.map((c) => c.id), [segundo.body.data.id, primero.body.data.id]);
+    assert.equal(Number((await Ingrediente.findByPk(alitas.id)).ozPorUnidad), 2.5);
+    assert.equal((await api('GET', '/inventario/movimientos', cajero.jwt)).status, 403);
+
+    const plato = await api('POST', '/ventas/platillos', admin.jwt, {
+      categoriaId: categoria.id, sku: 'ALI-QA', nombre: 'Alitas por piezas QA', precioVenta: 80,
+      receta: [{ ingredienteId: alitas.id, cantidadUnidades: 3 }],
+    });
+    assert.equal(plato.status, 201, plato.body?.error?.message);
+    const venta = await api('POST', '/domicilios/pedidos', cajero.jwt, {
+      idempotencyKey: crypto.randomUUID(), zonaEntregaId: zonaActiva.id,
+      modalidadPago: ModalidadPagoDomicilio.PREPAGADO, metodoPago: MetodoPago.EFECTIVO, montoRecibido: 95,
+      cliente: { nombre: 'Cliente QA piezas', telefono: '55509203' },
+      direccionNueva: { direccion: 'Dirección ficticia zona 10' },
+      items: [{ platilloId: plato.body.data.id, cantidad: 1 }],
+    });
+    assert.equal(venta.status, 201, venta.body?.error?.message);
+    assert.equal(Number((await Ingrediente.findByPk(alitas.id)).stockActualOz), 32.5);
+    const balancePiezas = await api('GET', '/inventario/balance-ingredientes?search=ALI-QA', admin.jwt);
+    assert.equal(balancePiezas.status, 200);
+    assert.equal(balancePiezas.body.data[0].piezasActualesEstimadas, 13);
+    const resumenPiezas = await api('GET', `/inventario/ingredientes/${alitas.id}/resumen`, admin.jwt);
+    assert.equal(resumenPiezas.status, 200);
+    assert.equal(resumenPiezas.body.data.ingrediente.piezasActualesEstimadas, 13);
   });
 
   it('soporta polling incremental ?desde=, reportes de domicilios y cierre de caja exacto tras liquidar', async () => {

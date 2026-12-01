@@ -76,6 +76,7 @@ async function main() {
                 'facturas:reimprimir',
                 'mermas:ver',
                 'mermas:crear',
+                'inventario:comprar',
                 'domicilios:ver',
                 'domicilios:crear',
                 'domicilios:actualizar_estado',

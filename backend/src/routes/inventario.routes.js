@@ -3,7 +3,7 @@ const { z } = require('zod');
 const { CODIGOS_MOTIVO_AUDITORIA } = require('../config/constants');
 const { InventarioController } = require('../controllers/inventario.controller');
 const { authenticate } = require('../middlewares/authenticate');
-const { requirePermission } = require('../middlewares/authorize');
+const { requireAllPermissions, requirePermission } = require('../middlewares/authorize');
 const { validate } = require('../middlewares/validate');
 const {
     cantidadMovimiento,
@@ -24,6 +24,7 @@ const crearIngredienteSchema = z.object({
     unidadStockMinimo: z.enum(['lb', 'oz']).default('lb'),
     stockInicial: numeroDecimal.pipe(z.number().min(0)).optional(),
     unidadStockInicial: z.enum(['lb', 'oz']).optional().default('lb'),
+    piezasPorLibra: numeroDecimal.pipe(z.number().min(0.0001).max(100000)).optional(),
     precioPorLb: numeroDecimal.pipe(z.number().min(0.01, 'Indica un costo por libra mayor que cero').max(99999999.99)),
 });
 const actualizarIngredienteSchema = z.object({
@@ -57,6 +58,7 @@ const registrarCompraSchema = z.object({
             ingredienteId: idPositivo,
             cantidad: cantidadMovimiento,
             unidad: z.enum(['lb', 'oz']),
+            cantidadUnidades: z.coerce.number().int().min(1).max(1000000).optional(),
             precioUnitario: numeroDecimal.pipe(z.number().min(0.01, 'El costo unitario debe ser de al menos Q0.01').max(99999999.99)),
         }),
         z.object({
@@ -94,19 +96,24 @@ const mermasPorIngredienteQuerySchema = z
 })
     .superRefine(refinarRangoFechas);
 const idParams = validate(idParamsSchema, 'params');
+const resumenIngredienteQuerySchema = z.object(rangoFechasQuery).superRefine(refinarRangoFechas);
 const router = Router();
 router.use(authenticate);
-router.get('/ingredientes', requirePermission('inventario:ver', 'mermas:ver'), validate(busquedaQuerySchema, 'query'), InventarioController.listarIngredientes);
+router.get('/ingredientes', requirePermission('inventario:ver', 'mermas:ver', 'inventario:comprar'), validate(busquedaQuerySchema, 'query'), InventarioController.listarIngredientes);
+router.get('/balance-ingredientes', requireAllPermissions('inventario:ver', 'reportes:ver'),
+    validate(z.object({ ...rangoFechasQuery, page: paginacionQuery.page, search: textoBusqueda(80).optional() }).superRefine(refinarRangoFechas), 'query'),
+    InventarioController.balanceIngredientes);
+router.get('/ingredientes/:id/resumen', requireAllPermissions('inventario:ver', 'reportes:ver'), idParams, validate(resumenIngredienteQuerySchema, 'query'), InventarioController.resumenIngrediente);
 router.get('/alertas', requirePermission('inventario:ver'), InventarioController.alertas);
 router.get('/en-negativo', requirePermission('inventario:ver'), InventarioController.listarEnNegativo);
 router.get('/mermas-por-ingrediente', requirePermission('inventario:ver', 'mermas:ver'), validate(mermasPorIngredienteQuerySchema, 'query'), InventarioController.mermasPorIngrediente);
 router.post('/ingredientes', requirePermission('inventario:gestionar'), validate(crearIngredienteSchema), InventarioController.crearIngrediente);
 router.put('/ingredientes/:id', requirePermission('inventario:gestionar'), idParams, validate(actualizarIngredienteSchema), InventarioController.actualizarIngrediente);
 router.post('/ingredientes/:id/ajustar', requirePermission('inventario:ajustar'), idParams, validate(ajustarStockSchema), InventarioController.ajustarStock);
-router.get('/proveedores', requirePermission('inventario:ver'), InventarioController.listarProveedores);
+router.get('/proveedores', requirePermission('inventario:ver', 'inventario:comprar'), InventarioController.listarProveedores);
 router.post('/proveedores', requirePermission('inventario:gestionar'), validate(proveedorSchema), InventarioController.crearProveedor);
 router.put('/proveedores/:id', requirePermission('inventario:gestionar'), idParams, validate(proveedorSchema.partial()), InventarioController.actualizarProveedor);
-router.get('/compras', requirePermission('inventario:ver'), validate(paginacionQuerySchema, 'query'), InventarioController.listarCompras);
+router.get('/compras', requirePermission('inventario:ver', 'inventario:comprar'), validate(paginacionQuerySchema, 'query'), InventarioController.listarCompras);
 router.post('/compras', requirePermission('inventario:comprar'), validate(registrarCompraSchema), InventarioController.registrarCompra);
 router.get('/movimientos', requirePermission('inventario:ver'), validate(listarMovimientosQuerySchema, 'query'), InventarioController.listarMovimientos);
 module.exports = router;

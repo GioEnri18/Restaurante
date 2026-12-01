@@ -45,7 +45,7 @@ export const PlatilloRecetaModal: React.FC<PlatilloRecetaModalProps> = ({
                 <div key={r.ingredienteId} className="flex items-center justify-between px-3 py-2 text-xs">
                   <span className="font-semibold text-slate-800">{r.ingredienteNombre}</span>
                   <span className="text-slate-600">
-                    <strong>{r.cantidadOz} oz</strong> (disp: {r.stockActualOz.toFixed(1)} oz)
+                    <strong>{r.cantidadUnidades ? `${r.cantidadUnidades} piezas` : `${r.cantidadOz} oz`}</strong> (disp: {r.stockActualOz.toFixed(1)} oz)
                   </span>
                 </div>
               ))}

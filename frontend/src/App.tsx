@@ -10,6 +10,7 @@ import { LoginPage } from './ui/pages/LoginPage';
 const VentasPage = lazy(() => import('./ui/pages/VentasPage').then((m) => ({ default: m.VentasPage })));
 const FacturasPage = lazy(() => import('./ui/pages/FacturasPage').then((m) => ({ default: m.FacturasPage })));
 const InventarioPage = lazy(() => import('./ui/pages/InventarioPage').then((m) => ({ default: m.InventarioPage })));
+const IngresarInventarioPage = lazy(() => import('./ui/pages/IngresarInventarioPage').then((m) => ({ default: m.IngresarInventarioPage })));
 const MermasPage = lazy(() => import('./ui/pages/MermasPage').then((m) => ({ default: m.MermasPage })));
 const CajaPage = lazy(() => import('./ui/pages/CajaPage').then((m) => ({ default: m.CajaPage })));
 const ReportesPage = lazy(() => import('./ui/pages/ReportesPage').then((m) => ({ default: m.ReportesPage })));
@@ -122,6 +123,9 @@ export const App: React.FC = () => {
           />
 
           {/* 5. Mermas */}
+          <Route path="inventario/ingresar" element={
+            <ProtectedRoute permiso="inventario:comprar" rolesPermitidos={['CAJERO']}><IngresarInventarioPage /></ProtectedRoute>
+          } />
           <Route
             path="mermas"
             element={

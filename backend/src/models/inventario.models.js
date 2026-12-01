@@ -27,6 +27,7 @@ Ingrediente.init({
     stockActualOz: { type: DataTypes.DECIMAL(12, 4), allowNull: false, defaultValue: 0, field: 'stock_actual_oz' },
     stockMinimoOz: { type: DataTypes.DECIMAL(12, 4), allowNull: false, defaultValue: 16, field: 'stock_minimo_oz' },
     costoPromedioOz: { type: DataTypes.DECIMAL(12, 4), allowNull: false, defaultValue: 0, field: 'costo_promedio_oz' },
+    ozPorUnidad: { type: DataTypes.DECIMAL(16, 8), field: 'oz_por_unidad' },
     activo: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
 }, { sequelize, tableName: 'ingredientes', timestamps: true, createdAt: true, updatedAt: true });
 // ==================== COMPRA ====================
@@ -50,6 +51,7 @@ CompraDetalle.init({
     compraId: { type: DataTypes.INTEGER, allowNull: false, field: 'compra_id' },
     ingredienteId: { type: DataTypes.INTEGER, allowNull: false, field: 'ingrediente_id' },
     cantidadLb: { type: DataTypes.DECIMAL(10, 4), allowNull: false, field: 'cantidad_lb' },
+    cantidadUnidades: { type: DataTypes.INTEGER, field: 'cantidad_unidades' },
     cantidadOz: { type: DataTypes.DECIMAL(12, 4), allowNull: false, field: 'cantidad_oz' },
     precioPorLb: { type: DataTypes.DECIMAL(10, 2), allowNull: false, field: 'precio_por_lb' },
     costoPorOz: { type: DataTypes.DECIMAL(12, 4), allowNull: false, field: 'costo_por_oz' },

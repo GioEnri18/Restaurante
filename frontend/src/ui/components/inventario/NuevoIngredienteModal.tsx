@@ -15,6 +15,7 @@ export interface NuevoIngredientePayload {
   unidadStockMinimo: UnidadMedida;
   stockInicial: number;
   unidadStockInicial: UnidadMedida;
+  piezasPorLibra?: number;
   precioPorLb: number;
 }
 
@@ -33,6 +34,8 @@ const INITIAL_FORM = {
   unidadStockMinimo: 'lb' as UnidadMedida,
   stockInicial: '0',
   unidadStockInicial: 'lb' as UnidadMedida,
+  controlarPorPiezas: false,
+  piezasPorLibra: '',
   precioPorLb: '',
 };
 const CAMPO = 'min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm';
@@ -51,6 +54,8 @@ export const NuevoIngredienteModal: React.FC<NuevoIngredienteModalProps> = ({
   const onzasIniciales = ingForm.unidadStockInicial === 'lb'
     ? lbToOzPreview(Number(ingForm.stockInicial))
     : Number(ingForm.stockInicial);
+  const piezasPorLibra = Number(ingForm.piezasPorLibra);
+  const piezasIniciales = onzasIniciales * piezasPorLibra / env.OZ_PER_LB;
 
   const cerrar = () => {
     setError(null);
@@ -76,6 +81,7 @@ export const NuevoIngredienteModal: React.FC<NuevoIngredienteModalProps> = ({
       stockInicial: Number(ingForm.stockInicial || 0),
       unidadStockInicial: ingForm.unidadStockInicial,
       precioPorLb: Number(ingForm.precioPorLb || 0),
+      ...(ingForm.controlarPorPiezas ? { piezasPorLibra } : {}),
     };
     if (!Number.isFinite(payload.precioPorLb) || payload.precioPorLb < 0.01) {
       setError('Indica un costo por libra de al menos Q0.01.');
@@ -119,6 +125,11 @@ export const NuevoIngredienteModal: React.FC<NuevoIngredienteModalProps> = ({
 
         <fieldset disabled={guardando} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
           <legend className="px-1 text-base font-bold text-slate-900">Existencias y costo</legend>
+          <label className="flex min-h-11 items-center gap-2 rounded-xl border border-teal-200 bg-white px-3 text-sm font-semibold text-teal-950">
+            <input type="checkbox" checked={ingForm.controlarPorPiezas}
+              onChange={(e) => setIngForm({ ...ingForm, controlarPorPiezas: e.target.checked })} />
+            Controlar por piezas
+          </label>
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.75fr)] gap-2">
             <Field label="Stock inicial" labelClassName={ETIQUETA}>
               <input type="number" min="0" step="0.0001" value={ingForm.stockInicial}
@@ -133,8 +144,18 @@ export const NuevoIngredienteModal: React.FC<NuevoIngredienteModalProps> = ({
               </select>
             </Field>
           </div>
-          <p className="text-xs text-slate-600">
-            {tieneExistenciasIniciales ? `Se registrarán ${onzasIniciales} oz al guardar.` : 'Deja el stock en 0 si registrarás una compra después.'}
+          {ingForm.controlarPorPiezas && (
+            <Field label="Piezas por libra" required labelClassName={ETIQUETA}
+              hint="Ej. si una libra trae 8 alitas, indica 8. Luego podrás usar piezas en la receta.">
+              <input type="number" min="0.0001" max="100000" step="0.0001" placeholder="Ej. 8"
+                value={ingForm.piezasPorLibra} onChange={(e) => setIngForm({ ...ingForm, piezasPorLibra: e.target.value })}
+                className={CAMPO} />
+            </Field>
+          )}
+          <p className="text-xs text-slate-600" aria-live="polite">
+            {tieneExistenciasIniciales ? `Se registrarán ${onzasIniciales} oz${ingForm.controlarPorPiezas && piezasPorLibra > 0
+              ? ` (aprox. ${piezasIniciales.toLocaleString(env.LOCALE, { maximumFractionDigits: 2 })} piezas)` : ''} al guardar.`
+              : 'Deja el stock en 0 si registrarás una compra después.'}
           </p>
           <Field
             label={`Costo por libra (${env.CURRENCY_SYMBOL})`}

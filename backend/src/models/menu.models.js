@@ -36,6 +36,7 @@ RecetaIngrediente.init({
     platilloId: { type: DataTypes.INTEGER, allowNull: false, field: 'platillo_id' },
     ingredienteId: { type: DataTypes.INTEGER, allowNull: false, field: 'ingrediente_id' },
     cantidadOz: { type: DataTypes.DECIMAL(10, 4), allowNull: false, field: 'cantidad_oz' },
+    cantidadUnidades: { type: DataTypes.INTEGER, field: 'cantidad_unidades' },
 }, { sequelize, tableName: 'receta_ingredientes', timestamps: false });
 // ==================== MESA ====================
 class Mesa extends Model {

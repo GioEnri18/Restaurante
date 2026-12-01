@@ -1,5 +1,5 @@
 const { createHash, randomBytes } = require('node:crypto');
-const { Op, QueryTypes } = require('sequelize');
+const { Op, QueryTypes, col, fn, where } = require('sequelize');
 const { ACCIONES_AUDITORIA } = require('../config/constants');
 const { getPgErrorCode, sequelize, withTransaction } = require('../config/database');
 const { env } = require('../config/env');
@@ -38,6 +38,7 @@ const { round2 } = require('../shared/utils/tax');
 const { cotizarPlatillosYValidarStockLectura } = require('./domicilios.service');
 const {
   ESTADOS_TERMINALES_DOMICILIO,
+  TRACKING_TTL_HORAS,
   calcularVencimientoTracking,
 } = require('./domicilios-estados');
 const {
@@ -82,28 +83,25 @@ function purgarTokensTrackingVencidosSiCorresponde() {
   if (ahoraMs - ultimaPurgaTrackingMs < INTERVALO_PURGA_TRACKING_MS) return;
   ultimaPurgaTrackingMs = ahoraMs;
 
-  const ttlHoras = env.DELIVERY_TRACKING_TTL_HORAS;
-  const maxActivoHoras = Math.max(ttlHoras * 2, 48);
-  const limiteTerminal = new Date(ahoraMs - ttlHoras * 60 * 60 * 1000);
+  const maxActivoHoras = Math.max(TRACKING_TTL_HORAS * 2, 48);
+  const limiteTerminal = new Date(ahoraMs - TRACKING_TTL_HORAS * 60 * 60 * 1000);
   const limiteActivo = new Date(ahoraMs - maxActivoHoras * 60 * 60 * 1000);
 
   PedidoDomicilio.update(
     { trackingToken: null },
     {
+      silent: true,
       where: {
         trackingToken: { [Op.ne]: null },
         [Op.or]: [
           {
             estado: { [Op.in]: ESTADOS_TERMINALES_DOMICILIO },
-            [Op.or]: [
-              { entregadoEn: { [Op.lt]: limiteTerminal } },
-              { canceladoEn: { [Op.lt]: limiteTerminal } },
-              { fallidoEn: { [Op.lt]: limiteTerminal } },
-              { updatedAt: { [Op.lt]: limiteTerminal } },
-            ],
+            [Op.and]: where(fn('COALESCE', col('entregado_en'), col('cancelado_en'), col('fallido_en'), col('updated_at'), col('created_at')),
+              { [Op.lte]: limiteTerminal }),
           },
           {
-            createdAt: { [Op.lt]: limiteActivo },
+            estado: { [Op.notIn]: ESTADOS_TERMINALES_DOMICILIO },
+            createdAt: { [Op.lte]: limiteActivo },
           },
         ],
       },
@@ -142,7 +140,7 @@ function formatearSeguimientoPublico(pedido, sucursal) {
   return {
     trackingToken: plain.trackingToken,
     trackingExpiraEn: expiraEn,
-    trackingTtlHoras: env.DELIVERY_TRACKING_TTL_HORAS,
+    trackingTtlHoras: TRACKING_TTL_HORAS,
     numeroPedido: plain.numeroPedido,
     tipoEntrega: plain.tipoEntrega || 'DELIVERY',
     origen,
@@ -664,33 +662,49 @@ class PublicPedidosService {
 
     purgarTokensTrackingVencidosSiCorresponde();
 
-    const pedido = await PedidoDomicilio.findOne({
-      where: { trackingToken: token },
-      include: [
-        { model: PedidoDomicilioDetalle, as: 'detalles', separate: true, order: [['id', 'ASC']] },
-        { model: PedidoDomicilioHistorial, as: 'historial', separate: true, order: [['createdAt', 'ASC']] },
-      ],
-    });
+    const pedido = await PedidoDomicilio.findOne({ where: { trackingToken: token } });
     if (!pedido) {
       throw new NotFoundError('Este enlace de seguimiento no existe o ya venció');
     }
 
-    const { vencido } = calcularVencimientoTracking(pedido, new Date(), env.DELIVERY_TRACKING_TTL_HORAS);
+    const { vencido } = calcularVencimientoTracking(pedido);
     if (vencido) {
       // Libera el token del índice parcial único sin eliminar el historial del pedido
-      await PedidoDomicilio.update({ trackingToken: null }, { where: { id: pedido.id } });
+      await PedidoDomicilio.update({ trackingToken: null }, { where: { id: pedido.id, trackingToken: token }, silent: true });
       throw new AppError(
-        `Este enlace de seguimiento venció (${env.DELIVERY_TRACKING_TTL_HORAS} h después de finalizar la orden).`,
+        'Este enlace de seguimiento venció.',
         410,
         'TRACKING_EXPIRED',
       );
     }
 
-    const sucursal = await Sucursal.findByPk(pedido.sucursalId, {
-      attributes: ['id', 'codigo', 'nombre', 'direccion', 'telefono'],
-    });
+    const [sucursal, detalles, historial] = await Promise.all([
+      Sucursal.findByPk(pedido.sucursalId, { attributes: ['id', 'codigo', 'nombre', 'direccion', 'telefono'] }),
+      pedido.getDetalles({ order: [['id', 'ASC']] }),
+      pedido.getHistorial({ order: [['createdAt', 'ASC']] }),
+    ]);
 
-    return formatearSeguimientoPublico(pedido, sucursal);
+    return formatearSeguimientoPublico({ ...pedido.get({ plain: true }), detalles, historial }, sucursal);
+  }
+
+  static async confirmarRecepcion(trackingToken) {
+    const token = String(trackingToken || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{16,40}$/.test(token)) throw new NotFoundError('Este enlace de seguimiento no existe o ya venció');
+    const pedido = await PedidoDomicilio.findOne({
+      where: { trackingToken: token },
+      attributes: ['id', 'estado', 'entregadoEn', 'createdAt', 'updatedAt'],
+    });
+    if (!pedido || calcularVencimientoTracking(pedido).vencido) {
+      throw new NotFoundError('Este enlace de seguimiento no existe o ya venció');
+    }
+    if (pedido.estado !== EstadoPedidoDomicilio.ENTREGADO) {
+      throw new ConflictError('Podrás confirmar la recepción cuando el pedido esté entregado');
+    }
+    const [actualizadas] = await PedidoDomicilio.update(
+      { trackingToken: null, clienteRecibidoEn: new Date() },
+      { where: { id: pedido.id, trackingToken: token, estado: EstadoPedidoDomicilio.ENTREGADO }, silent: true },
+    );
+    if (!actualizadas) throw new NotFoundError('Este enlace de seguimiento no existe o ya venció');
   }
 }
 

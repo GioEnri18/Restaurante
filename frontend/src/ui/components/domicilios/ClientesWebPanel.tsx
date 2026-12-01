@@ -14,7 +14,7 @@ import { TableSkeleton } from '../common/TableSkeleton';
  * Panel administrativo (permiso `domicilios:configurar`) para gestionar la marca
  * `bloqueado_pedidos_web` por cliente. Cada cambio queda auditado en `auditoria_logs`.
  */
-export const ClientesWebPanel: React.FC = () => {
+export const ClientesWebPanel: React.FC<{ puedeEditar: boolean }> = ({ puedeEditar }) => {
   const [clientes, setClientes] = useState<ClienteDomicilioModel[]>([]);
   const [meta, setMeta] = useState<PaginationMeta>({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [page, setPage] = useState(1);
@@ -98,9 +98,9 @@ export const ClientesWebPanel: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-extrabold text-slate-900">Control de clientes en portal web</h2>
-          <p className="text-xs text-slate-600">
+          {puedeEditar && <p className="text-xs text-slate-600">
             Bloquea o reactiva teléfonos específicos para pedidos desde el portal público. Cada cambio manual queda auditado.
-          </p>
+          </p>}
         </div>
       </div>
 
@@ -146,7 +146,7 @@ export const ClientesWebPanel: React.FC = () => {
       {feedback && <Alert type="success" message={feedback} />}
 
       {loading ? (
-        <TableSkeleton rows={4} cols={5} />
+        <TableSkeleton rows={4} cols={puedeEditar ? 5 : 4} />
       ) : clientes.length === 0 ? (
         <EmptyState
           icon={ShieldAlert}
@@ -163,7 +163,7 @@ export const ClientesWebPanel: React.FC = () => {
                   <th className="px-4 py-3 text-left">Teléfono</th>
                   <th className="px-4 py-3 text-left">NIT</th>
                   <th className="px-4 py-3 text-center">Portal web</th>
-                  <th className="px-4 py-3 text-right">Acción</th>
+                  {puedeEditar && <th className="px-4 py-3 text-right">Acción</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -177,7 +177,7 @@ export const ClientesWebPanel: React.FC = () => {
                         {c.bloqueadoPedidosWeb ? 'Bloqueado web' : 'Permitido'}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    {puedeEditar && <td className="px-4 py-3 text-right">
                       <button
                         type="button"
                         onClick={() => abrirConfirmacion(c)}
@@ -199,7 +199,7 @@ export const ClientesWebPanel: React.FC = () => {
                           </>
                         )}
                       </button>
-                    </td>
+                    </td>}
                   </tr>
                 ))}
               </tbody>
@@ -211,7 +211,7 @@ export const ClientesWebPanel: React.FC = () => {
       )}
 
       <Modal
-        open={Boolean(objetivo)}
+        open={puedeEditar && Boolean(objetivo)}
         onClose={() => setObjetivo(null)}
         title={
           objetivo

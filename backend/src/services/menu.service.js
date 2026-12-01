@@ -24,6 +24,7 @@ const {
   calcularPreciosDomicilioPlatillo,
   normalizarConfigRecargo,
 } = require('../shared/utils/recargoDomicilio');
+const { cantidadRecetaOz } = require('../shared/utils/receta');
 const { round2 } = require('../shared/utils/tax');
 
 const PERMISOS_VER_COSTOS = ['inventario:ver', 'ventas:gestionar_menu', 'reportes:ver'];
@@ -128,7 +129,7 @@ class MenuService {
                 // Aislamiento: solo se leen existencias y costos de la sucursal del usuario
                 where: { sucursalId, activo: true },
                 required: false,
-                attributes: ['id', 'codigo', 'nombre', 'stockActualOz', 'costoPromedioOz'],
+                attributes: ['id', 'codigo', 'nombre', 'stockActualOz', 'costoPromedioOz', 'ozPorUnidad'],
               },
             ],
           },
@@ -203,7 +204,12 @@ class MenuService {
     }
 
     const platillosFormateados = platillos.map((p) => {
-      const receta = p.receta ?? [];
+      const receta = (p.receta ?? []).map((r) => ({
+        ingredienteId: r.ingredienteId,
+        ingrediente: r.ingrediente,
+        cantidadOz: cantidadRecetaOz(r, r.ingrediente?.ozPorUnidad),
+        cantidadUnidades: r.cantidadUnidades ?? null,
+      }));
       const costoReceta = round2(
         receta.reduce(
           (acc, item) =>
@@ -244,7 +250,8 @@ class MenuService {
         receta: receta.map((r) => ({
           ingredienteId: r.ingredienteId,
           ingredienteNombre: r.ingrediente?.nombre ?? '',
-          cantidadOz: Number(r.cantidadOz),
+          cantidadOz: r.cantidadOz,
+          cantidadUnidades: r.cantidadUnidades,
           stockActualOz: Number(r.ingrediente?.stockActualOz ?? 0),
         })),
       };

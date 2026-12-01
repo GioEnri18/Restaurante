@@ -122,7 +122,6 @@ const envSchema = z.object({
   DELIVERY_CLIENTE_BUSQUEDA_WINDOW_MS: z.coerce.number().int().positive().default(60000),
   DELIVERY_CLIENTE_BUSQUEDA_MAX: z.coerce.number().int().positive().default(30),
   DELIVERY_CLIENTE_BUSQUEDA_LIMIT: z.coerce.number().int().min(1).max(20).default(5),
-  DELIVERY_TRACKING_TTL_HORAS: z.coerce.number().int().min(1).max(720).default(24),
   // Controles anti-abuso del portal público de pedidos (Fase 2)
   PUBLIC_ORDERS_MAX_PENDIENTES_POR_TELEFONO: z.coerce.number().int().min(1).max(50).default(2),
   PUBLIC_ORDERS_VENTANA_PENDIENTES_MIN: z.coerce.number().int().min(5).max(1440).default(120),

@@ -50,6 +50,7 @@ const {
   puedeVerDatosContacto,
 } = require('../shared/utils/privacidadDomicilio');
 const { round2, round4 } = require('../shared/utils/tax');
+const { cantidadRecetaOz } = require('../shared/utils/receta');
 const {
   resolverPrecioYNotasItem,
   validarCupoBebidasCombo,
@@ -380,7 +381,7 @@ async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items, opcio
             {
               model: Ingrediente,
               as: 'ingrediente',
-              attributes: ['id', 'codigo', 'nombre', 'stockActualOz', 'activo'],
+              attributes: ['id', 'codigo', 'nombre', 'stockActualOz', 'ozPorUnidad', 'activo'],
             },
           ],
         },
@@ -479,7 +480,7 @@ async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items, opcio
         stockActualOz: round4(Number(rec.ingrediente.stockActualOz)),
         requeridoOz: 0,
       };
-      actual.requeridoOz = round4(actual.requeridoOz + Number(rec.cantidadOz) * cantidad);
+      actual.requeridoOz = round4(actual.requeridoOz + cantidadRecetaOz(rec, rec.ingrediente.ozPorUnidad) * cantidad);
       consumoPorIngrediente.set(rec.ingredienteId, actual);
     }
   }
@@ -993,14 +994,14 @@ class DomiciliosService {
   }
 
   static async listarDisponiblesRepartidor(user, query) {
-    const esAdmin = user.rolCodigo === 'ADMIN' && user.permisos.includes('domicilios:ver');
-    if (user.rolCodigo !== 'REPARTIDOR' && !esAdmin) throw new ForbiddenError('Vista exclusiva de reparto');
+    const veColaCompleta = ['ADMIN', 'CAJERO'].includes(user.rolCodigo) && user.permisos.includes('domicilios:ver');
+    if (user.rolCodigo !== 'REPARTIDOR' && !veColaCompleta) throw new ForbiddenError('Vista exclusiva de reparto');
     const { page, limit, skip } = parsePagination(query.page, query.limit, 20, 50);
     const { rows, count } = await PedidoDomicilio.findAndCountAll({
       where: {
         sucursalId: user.sucursalId,
         tipoEntrega: 'DELIVERY',
-        estado: esAdmin ? { [Op.in]: ['NUEVO', 'EN_PREPARACION', 'LISTO'] } : EstadoPedidoDomicilio.LISTO,
+        estado: veColaCompleta ? { [Op.in]: ['NUEVO', 'EN_PREPARACION', 'LISTO'] } : EstadoPedidoDomicilio.LISTO,
         repartidorId: null,
       },
       attributes: ['id', 'numeroPedido', 'total', 'createdAt', 'estado'],

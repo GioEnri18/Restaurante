@@ -54,6 +54,7 @@ export interface RecetaItemModel {
   ingredienteId: number;
   ingredienteNombre: string;
   cantidadOz: number;
+  cantidadUnidades?: number | null;
   stockActualOz: number;
 }
 
@@ -320,6 +321,7 @@ export interface IngredienteModel {
   stockMinimoOz: number;
   stockMinimoLb: number;
   costoPromedioOz: number;
+  ozPorUnidad?: number | null;
   costoPromedioLb: number;
   bajoStock: boolean;
 }
@@ -336,6 +338,7 @@ export interface CompraModel {
     ingredienteNombre: string;
     cantidadLb: number;
     cantidadOz: number;
+    cantidadUnidades?: number | null;
     precioPorLb: number;
     costoPorOz: number;
     subtotal: number;

@@ -112,7 +112,7 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
         nombreCompleto: 'Cajero',
         email: 'cajero@test.gt',
         rol: { id: 2, codigo: 'CAJERO', nombre: 'Cajero', vistaInicial: '/ventas' },
-        permisos: ['domicilios:ver', 'caja:ver'],
+        permisos: ['domicilios:ver', 'domicilios:actualizar_estado', 'caja:ver'],
         sucursal: {
           id: 1,
           codigo: 'SUC-01',
@@ -164,7 +164,51 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
     });
   });
 
-  it('sigue sonando cada 1 segundo mientras hay pedidos sin aceptar y se detiene al aceptarlos', async () => {
+  it('acepta y envía la orden a cocina directamente desde la campana', async () => {
+    const user = userEvent.setup();
+    const orden = crearPedidoMock(10, 'DOM-0010', 'DELIVERY');
+    vi.spyOn(domiciliosService, 'listarPedidos').mockResolvedValue({
+      items: [orden], resumen: crearResumenMock(1), serverTime: orden.createdAt,
+      meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+    });
+    const actualizar = vi.spyOn(domiciliosService, 'actualizarEstado')
+      .mockResolvedValue({ ...orden, estado: 'EN_PREPARACION', comanda: null });
+    render(<MemoryRouter><DomiciliosBell /></MemoryRouter>);
+    await user.click(await screen.findByRole('button', { name: /Órdenes nuevas a domicilio/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Aceptar y enviar a cocina DOM-0010' }));
+    expect(actualizar).toHaveBeenCalledExactlyOnceWith(10, { estadoNuevo: 'EN_PREPARACION' });
+    expect(await screen.findByText('DOM-0010 enviado a cocina.')).toBeInTheDocument();
+  });
+
+  it('timbra al repartidor por un pedido listo y se detiene cuando otro lo toma', async () => {
+    const { usuario } = useAuthStore.getState();
+    useAuthStore.setState({
+      usuario: usuario && {
+        ...usuario,
+        rol: { ...usuario.rol, codigo: 'REPARTIDOR', nombre: 'Repartidor' },
+        permisos: ['domicilios:ver_propios'],
+      },
+    });
+    const sonido = vi.spyOn(soundUtil, 'reproducirCampanaOrden').mockReturnValue(true);
+    const repetir = vi.spyOn(window, 'setInterval');
+    const listarCaja = vi.spyOn(domiciliosService, 'listarPedidos');
+    vi.spyOn(domiciliosService, 'listarDisponibles')
+      .mockResolvedValueOnce({
+        items: [{ id: 3, numeroPedido: 'DOM-0003', zonaNombre: 'Zona 10', createdAt: '2026-11-29T18:00:00.000Z', total: 90, estado: 'LISTO' }],
+        meta: { page: 1, limit: 15, total: 1, totalPages: 1 },
+      })
+      .mockResolvedValue({ items: [], meta: { page: 1, limit: 15, total: 0, totalPages: 1 } });
+
+    render(<MemoryRouter><DomiciliosBell /></MemoryRouter>);
+    await screen.findByRole('button', { name: 'Pedidos disponibles para repartir (1)' });
+    expect(sonido).toHaveBeenCalledOnce();
+    expect(repetir).toHaveBeenCalledWith(expect.any(Function), 500);
+    expect(listarCaja).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
+    await screen.findByRole('button', { name: 'Pedidos disponibles para repartir (0)' });
+  });
+
+  it('sigue sonando cada medio segundo mientras hay pedidos sin aceptar y se detiene al aceptarlos', async () =>
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const spySonido = vi.spyOn(soundUtil, 'reproducirCampanaOrden').mockReturnValue(true);
@@ -195,9 +239,9 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
         expect(spySonido).toHaveBeenCalledTimes(1);
       });
 
-      // Sigue sonando cada 1 segundo (en 3.1s debe haber sonado al menos 4 veces: t=0, 1s, 2s, 3s)
-      await vi.advanceTimersByTimeAsync(3100);
-      expect(spySonido.mock.calls.length).toBeGreaterThanOrEqual(4);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(spySonido).toHaveBeenCalledTimes(3);
+      expect(spyListar).toHaveBeenCalledOnce();
 
       // El cajero acepta el pedido en /domicilios -> se dispara el evento y desaparece de NUEVO
       window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));

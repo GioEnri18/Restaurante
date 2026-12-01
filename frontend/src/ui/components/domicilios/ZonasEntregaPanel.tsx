@@ -11,10 +11,11 @@ import { Modal } from '../common/Modal';
 import { TableSkeleton } from '../common/TableSkeleton';
 
 interface ZonasEntregaPanelProps {
+  puedeEditar: boolean;
   onZonasActualizadas?: () => void;
 }
 
-export const ZonasEntregaPanel: React.FC<ZonasEntregaPanelProps> = ({ onZonasActualizadas }) => {
+export const ZonasEntregaPanel: React.FC<ZonasEntregaPanelProps> = ({ puedeEditar, onZonasActualizadas }) => {
   const [zonas, setZonas] = useState<ZonaEntregaModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -110,26 +111,28 @@ export const ZonasEntregaPanel: React.FC<ZonasEntregaPanelProps> = ({ onZonasAct
             El costo de envío incluye IVA 12% y queda congelado en cada pedido como snapshot.
           </p>
         </div>
-        <button
+        {puedeEditar && <button
           type="button"
           onClick={abrirCrear}
           className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-brand-700 px-4 text-sm font-extrabold text-white hover:bg-brand-800"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           Nueva zona
-        </button>
+        </button>}
       </div>
 
       {error && <Alert type="error" message={error} />}
       {feedback && <Alert type="success" message={feedback} />}
 
       {loading ? (
-        <TableSkeleton rows={4} cols={6} />
+        <TableSkeleton rows={4} cols={puedeEditar ? 6 : 5} />
       ) : zonas.length === 0 ? (
         <EmptyState
           icon={MapPin}
           title="Sin zonas de entrega configuradas"
-          description="Crea al menos una zona activa con tarifa de envío para habilitar pedidos a domicilio."
+          description={puedeEditar
+            ? 'Crea al menos una zona activa con tarifa de envío para habilitar pedidos a domicilio.'
+            : 'Las tarifas y los tiempos de entrega aparecerán cuando administración configure una zona.'}
         />
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -141,7 +144,7 @@ export const ZonasEntregaPanel: React.FC<ZonasEntregaPanelProps> = ({ onZonasAct
                 <th className="px-4 py-3 text-right">Pedido mínimo</th>
                 <th className="px-4 py-3 text-center">Tiempo est.</th>
                 <th className="px-4 py-3 text-center">Estado</th>
-                <th className="px-4 py-3 text-right">Acción</th>
+                {puedeEditar && <th className="px-4 py-3 text-right">Acción</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -163,7 +166,7 @@ export const ZonasEntregaPanel: React.FC<ZonasEntregaPanelProps> = ({ onZonasAct
                       {z.activa ? 'Activa' : 'Inactiva'}
                     </Badge>
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  {puedeEditar && <td className="px-4 py-3 text-right">
                     <button
                       type="button"
                       onClick={() => abrirEditar(z)}
@@ -172,7 +175,7 @@ export const ZonasEntregaPanel: React.FC<ZonasEntregaPanelProps> = ({ onZonasAct
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       Editar
                     </button>
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </tbody>
@@ -181,7 +184,7 @@ export const ZonasEntregaPanel: React.FC<ZonasEntregaPanelProps> = ({ onZonasAct
       )}
 
       <Modal
-        open={modalOpen}
+        open={puedeEditar && modalOpen}
         onClose={() => setModalOpen(false)}
         title={editando ? `Editar ${editando.nombre}` : 'Nueva zona de entrega'}
         maxWidthClass="max-w-lg"

@@ -4,7 +4,7 @@ const { CODIGOS_MOTIVO_AUDITORIA } = require('../config/constants');
 const { env } = require('../config/env');
 const { DomiciliosController } = require('../controllers/domicilios.controller');
 const { authenticate } = require('../middlewares/authenticate');
-const { requirePermission, requireAdmin } = require('../middlewares/authorize');
+const { requirePermission, requireRole } = require('../middlewares/authorize');
 const { requireFeature } = require('../middlewares/featureFlag');
 const { crearRateLimiter, obtenerIpCliente } = require('../middlewares/rateLimiter');
 const { validate } = require('../middlewares/validate');
@@ -278,7 +278,13 @@ router.put(
 // --- Clientes y direcciones ---
 router.get(
   '/clientes',
-  requirePermission('domicilios:configurar'),
+  (req, res, next) => {
+    const puedeConsultar = ['ADMIN', 'CAJERO'].includes(req.user.rolCodigo);
+    const comprobar = puedeConsultar
+      ? requirePermission('domicilios:configurar', 'domicilios:ver')
+      : requirePermission('domicilios:configurar');
+    return comprobar(req, res, next);
+  },
   validate(listarClientesQuerySchema, 'query'),
   DomiciliosController.listarClientes,
 );
@@ -325,7 +331,7 @@ router.patch(
 // --- Repartidores y pedidos ---
 router.get(
   '/repartidores',
-  requireAdmin,
+  requireRole('ADMIN', 'CAJERO'),
   requirePermission('domicilios:ver'),
   validate(z.object(paginacionQuery), 'query'),
   DomiciliosController.listarRepartidores,

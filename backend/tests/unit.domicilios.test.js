@@ -252,6 +252,9 @@ describe('Pruebas unitarias del módulo Servicio a Domicilio (sin base de datos)
         24,
       );
       assert.equal(entregadoVencido.vencido, true);
+      const entrega = { estado: ENTREGADO, entregadoEn: new Date('2026-11-26T09:00:00.000Z') };
+      assert.equal(calcularVencimientoTracking(entrega, new Date('2026-11-26T11:59:59.999Z')).vencido, false);
+      assert.equal(calcularVencimientoTracking(entrega, new Date('2026-11-26T12:00:00.000Z')).vencido, true);
 
       // Pedido LLEVAR puede pasar directo de LISTO a ENTREGADO sin EN_RUTA
       assert.equal(esTransicionValida(LISTO, ENTREGADO, 'LLEVAR'), true);
