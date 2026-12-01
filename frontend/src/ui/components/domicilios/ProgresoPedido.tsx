@@ -2,30 +2,100 @@ import { Check } from 'lucide-react';
 import { PedidoDomicilioModel } from '../../../models';
 
 const ETAPAS = [
-  { estado: 'NUEVO', nombre: 'Nuevo', color: 'border-sky-300 bg-sky-50 text-sky-950', activo: 'bg-sky-700 text-white' },
-  { estado: 'EN_PREPARACION', nombre: 'En cocina', color: 'border-amber-300 bg-amber-50 text-amber-950', activo: 'bg-amber-700 text-white' },
-  { estado: 'LISTO', nombre: 'Listo', color: 'border-teal-300 bg-teal-50 text-teal-950', activo: 'bg-teal-700 text-white' },
-  { estado: 'EN_RUTA', nombre: 'En ruta', color: 'border-blue-300 bg-blue-50 text-blue-950', activo: 'bg-blue-700 text-white' },
-  { estado: 'ENTREGADO', nombre: 'Entregado', color: 'border-emerald-300 bg-emerald-50 text-emerald-950', activo: 'bg-emerald-700 text-white' },
-  { estado: 'LIQUIDADO', nombre: 'Liquidado', color: 'border-violet-300 bg-violet-50 text-violet-950', activo: 'bg-violet-700 text-white' },
+  { estado: 'NUEVO', nombre: 'Nuevo', punto: 'bg-sky-600 ring-sky-100', texto: 'text-sky-800' },
+  { estado: 'EN_PREPARACION', nombre: 'Cocina', punto: 'bg-amber-600 ring-amber-100', texto: 'text-amber-800' },
+  { estado: 'LISTO', nombre: 'Listo', punto: 'bg-teal-600 ring-teal-100', texto: 'text-teal-800' },
+  { estado: 'EN_RUTA', nombre: 'En ruta', punto: 'bg-blue-600 ring-blue-100', texto: 'text-blue-800' },
+  { estado: 'ENTREGADO', nombre: 'Entregado', punto: 'bg-emerald-600 ring-emerald-100', texto: 'text-emerald-800' },
+  { estado: 'LIQUIDADO', nombre: 'Liquidado', punto: 'bg-violet-600 ring-violet-100', texto: 'text-violet-800' },
 ] as const;
 
-export function ProgresoPedido({ pedido, soloEntrega }: {
-  pedido: PedidoDomicilioModel; soloEntrega: boolean;
+/**
+ * Línea de progreso limpia y compacta que muestra la etapa actual del pedido
+ * sin saturar visualmente la tarjeta.
+ */
+export function ProgresoPedido({
+  pedido,
+  soloEntrega,
+}: {
+  pedido: PedidoDomicilioModel;
+  soloEntrega: boolean;
 }) {
-  const estado = pedido.liquidadoEn ? 'LIQUIDADO' : pedido.estado;
-  const actual = ETAPAS.findIndex((etapa) => etapa.estado === estado);
+  if (pedido.estado === 'CANCELADO' || pedido.estado === 'FALLIDO') {
+    return null;
+  }
+
+  const estadoActual = pedido.liquidadoEn ? 'LIQUIDADO' : pedido.estado;
+  const etapasVisibles = ETAPAS.filter((etapa) => {
+    if (soloEntrega && (etapa.estado === 'NUEVO' || etapa.estado === 'EN_PREPARACION')) return false;
+    if (etapa.estado === 'EN_RUTA' && pedido.tipoEntrega === 'LLEVAR') return false;
+    if (etapa.estado === 'LIQUIDADO' && pedido.modalidadPago !== 'CONTRA_ENTREGA' && !pedido.liquidadoEn) {
+      return false;
+    }
+    return true;
+  });
+
+  const indiceActual = etapasVisibles.findIndex((e) => e.estado === estadoActual);
+
   return (
-    <ol aria-label="Progreso del pedido" className="flex flex-wrap gap-1.5">
-      {ETAPAS.map((etapa, indice) => {
-        if (soloEntrega && (etapa.estado === 'NUEVO' || etapa.estado === 'EN_PREPARACION')) return null;
-        if (etapa.estado === 'EN_RUTA' && pedido.tipoEntrega === 'LLEVAR') return null;
-        if (etapa.estado === 'LIQUIDADO' && pedido.modalidadPago !== 'CONTRA_ENTREGA' && !pedido.liquidadoEn) return null;
+    <ol aria-label="Progreso del pedido" className="flex items-start gap-1">
+      {etapasVisibles.map((etapa, indice) => {
+        const completado = indiceActual >= 0 && indice < indiceActual;
+        const actual = indice === indiceActual;
+        const esUltimo = indice === etapasVisibles.length - 1;
+
         return (
-          <li key={etapa.estado} aria-current={indice === actual ? 'step' : undefined}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-bold ${indice === actual ? `border-transparent ring-2 ring-slate-800 ring-offset-1 ${etapa.activo}` : etapa.color}`}>
-            {indice < actual && <Check className="h-3 w-3" aria-label="Completado" />}
-            {etapa.nombre}
+          <li
+            key={etapa.estado}
+            aria-current={actual ? 'step' : undefined}
+            className="flex min-w-0 flex-1 flex-col items-center"
+          >
+            <div className="flex w-full items-center">
+              <div
+                className={`h-0.5 flex-1 rounded-full ${
+                  indice === 0
+                    ? 'bg-transparent'
+                    : completado || actual
+                      ? 'bg-emerald-500'
+                      : 'bg-slate-200'
+                }`}
+              />
+              <span
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-black transition ${
+                  completado
+                    ? 'bg-emerald-500 text-white'
+                    : actual
+                      ? `${etapa.punto} text-white ring-4`
+                      : 'border border-slate-300 bg-white text-slate-400'
+                }`}
+              >
+                {completado ? (
+                  <Check className="h-3 w-3" aria-label="Completado" />
+                ) : (
+                  indice + 1
+                )}
+              </span>
+              <div
+                className={`h-0.5 flex-1 rounded-full ${
+                  esUltimo
+                    ? 'bg-transparent'
+                    : completado
+                      ? 'bg-emerald-500'
+                      : 'bg-slate-200'
+                }`}
+              />
+            </div>
+            <span
+              className={`mt-1 truncate text-[10px] leading-tight ${
+                actual
+                  ? `font-extrabold ${etapa.texto}`
+                  : completado
+                    ? 'font-semibold text-slate-600'
+                    : 'font-medium text-slate-400'
+              }`}
+            >
+              {etapa.nombre}
+            </span>
           </li>
         );
       })}

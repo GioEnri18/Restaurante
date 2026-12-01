@@ -13,8 +13,10 @@ import {
   Phone,
   Printer,
   RefreshCw,
+  SlidersHorizontal,
   Store,
   Truck,
+  User,
   XCircle,
 } from 'lucide-react';
 import { env } from '../../config/env';
@@ -76,10 +78,20 @@ const BADGE_ESTADO: Record<
 
 const POLL_INTERVAL_MS = 10000;
 const COLOR_ACCION: Partial<Record<EstadoPedidoDomicilio, string>> = {
-  EN_PREPARACION: 'bg-amber-700 hover:bg-amber-800',
-  LISTO: 'bg-teal-700 hover:bg-teal-800',
-  EN_RUTA: 'bg-blue-700 hover:bg-blue-800',
-  ENTREGADO: 'bg-emerald-700 hover:bg-emerald-800',
+  EN_PREPARACION: 'bg-amber-600 hover:bg-amber-700',
+  LISTO: 'bg-teal-600 hover:bg-teal-700',
+  EN_RUTA: 'bg-blue-600 hover:bg-blue-700',
+  ENTREGADO: 'bg-emerald-600 hover:bg-emerald-700',
+};
+
+const BORDE_ESTADO: Record<EstadoPedidoDomicilio, string> = {
+  NUEVO: 'border-l-sky-500',
+  EN_PREPARACION: 'border-l-amber-500',
+  LISTO: 'border-l-teal-500',
+  EN_RUTA: 'border-l-blue-500',
+  ENTREGADO: 'border-l-emerald-500',
+  CANCELADO: 'border-l-slate-300',
+  FALLIDO: 'border-l-rose-400',
 };
 
 export const DomiciliosPage: React.FC = () => {
@@ -126,6 +138,8 @@ export const DomiciliosPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [procesandoId, setProcesandoId] = useState<number | null>(null);
+  const [mostrarFiltros, setMostrarFiltros] = useState(false);
+  const [subVistaRepartidor, setSubVistaRepartidor] = useState<'mis-entregas' | 'disponibles' | null>(null);
 
   // Modales operativos
   const [detallePedido, setDetallePedido] = useState<PedidoDomicilioModel | null>(null);
@@ -299,6 +313,7 @@ export const DomiciliosPage: React.FC = () => {
         await domiciliosService.tomarPedido(id);
         setPage(1);
         setDisponiblesPage(1);
+        setSubVistaRepartidor('mis-entregas');
         setFeedback('Pedido recibido. Ya aparece en tus entregas en curso.');
         await cargarPedidos({ targetPage: 1, targetDisponiblesPage: 1 });
       } else {
@@ -394,103 +409,158 @@ export const DomiciliosPage: React.FC = () => {
       !canAnularFacturaDirecto,
   );
 
+  const filtrosSecundariosActivos =
+    (tipoEntregaFiltro ? 1 : 0) +
+    (modalidadFiltro && !soloPendientes ? 1 : 0) +
+    (zonaFiltro ? 1 : 0) +
+    (!soloPendientes && (estadoFiltro === 'CANCELADO' || estadoFiltro === 'FALLIDO') ? 1 : 0);
+
+  const hayAlgunFiltro = Boolean(
+    estadoFiltro || modalidadFiltro || tipoEntregaFiltro || zonaFiltro || soloPendientes,
+  );
+
+  const subVistaRepartidorActiva: 'mis-entregas' | 'disponibles' =
+    subVistaRepartidor ??
+    (pedidos.length === 0 && disponibles.length > 0 ? 'disponibles' : 'mis-entregas');
+
+  const limpiarTodosLosFiltros = () => {
+    setEstadoFiltro('');
+    setModalidadFiltro('');
+    setTipoEntregaFiltro('');
+    setZonaFiltro('');
+    setSoloPendientes(false);
+    setPage(1);
+  };
+
   return (
-    <div className="space-y-5">
-      {/* Encabezado */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-100 text-brand-700">
-            <Bike className="h-6 w-6" aria-hidden="true" />
+    <div className="space-y-4">
+      {/* Encabezado limpio y navegación organizada */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-100 text-brand-700">
+              <Bike className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
+                {esRepartidor
+                  ? verEntregados
+                    ? 'Pedidos entregados'
+                    : 'Mis entregas'
+                  : esVistaRepartidor
+                    ? 'Servicio a domicilio · Mis entregas'
+                    : 'Servicio a domicilio'}
+              </h1>
+              <p className="text-xs text-slate-500">
+                {esRepartidor
+                  ? verEntregados
+                    ? 'Confirma los cobros entregados a caja y revisa tu historial.'
+                    : 'Toma pedidos listos y actualiza el estado de tus entregas.'
+                  : esVistaRepartidor
+                    ? 'Entregas activas asignadas a tu usuario'
+                    : 'Gestiona pedidos web, domicilio, para llevar y liquidaciones'}
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-2xl font-extrabold text-slate-900">
-              {esRepartidor ? (verEntregados ? 'Pedidos entregados' : 'Pedidos pendientes') : esVistaRepartidor ? 'Pedidos en línea · Mis entregas' : 'Pedidos en línea'}
-            </h1>
-            <p className="text-xs text-slate-600">
-              {esRepartidor ? (verEntregados ? 'Confirma aquí los cobros que entregas a caja.' : 'Escoge un pedido disponible o actualiza tus entregas en curso.') : esVistaRepartidor
-                ? 'Entregas activas asignadas a tu usuario · Actualización automática'
-                : 'Tablero operativo en tiempo real para pedidos a domicilio, para llevar y liquidación en caja'}
-            </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!esVistaRepartidor && env.ENABLE_DELIVERY && env.ENABLE_PUBLIC_ORDERS && (
+              <a
+                href="/pedir"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3 text-xs font-bold text-brand-800 transition hover:bg-brand-100"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                Menú público
+              </a>
+            )}
+
+            {tab === 'pedidos' && (
+              <button
+                type="button"
+                onClick={() => void cargarPedidos({ incremental: false })}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                Actualizar
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {puedeConsultarCatalogos && !esVistaRepartidor && (
-            <div className="flex flex-wrap rounded-xl bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => setSearchParams({})}
-                className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
-                  tab === 'pedidos' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-                }`}
-              >
-                Tablero de pedidos
-              </button>
-              <button
-                type="button"
-                onClick={() => setSearchParams({ tab: 'zonas' })}
-                className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
-                  tab === 'zonas' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-                }`}
-              >
-                Zonas de entrega
-              </button>
-              {canConfigurar && (
-                <button
-                  type="button"
-                  onClick={() => setSearchParams({ tab: 'recargo' })}
-                  className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
-                    tab === 'recargo' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-                  }`}
-                >
-                  Precios a domicilio
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setSearchParams({ tab: 'clientes' })}
-                className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
-                  tab === 'clientes' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-                }`}
-              >
-                Clientes web
-              </button>
-              {puedeVerMotoristas && (
-                <button
-                  type="button"
-                  onClick={() => setSearchParams({ tab: 'motoristas' })}
-                  aria-pressed={tab === 'motoristas'}
-                  className="min-h-10 rounded-lg px-3.5 text-xs font-extrabold text-slate-600 aria-pressed:bg-white aria-pressed:text-slate-900 aria-pressed:shadow-sm"
-                >
-                  Motoristas
-                </button>
-              )}
-            </div>
-          )}
-
-          {!esVistaRepartidor && env.ENABLE_DELIVERY && env.ENABLE_PUBLIC_ORDERS && (
-            <a
-              href="/pedir"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3.5 text-xs font-extrabold text-brand-800 hover:bg-brand-100"
-            >
-              <ExternalLink className="h-4 w-4" aria-hidden="true" />
-              Menú público
-            </a>
-          )}
-
-          {tab === 'pedidos' && (
+        {/* Pestañas claras: Operación vs Configuración */}
+        {puedeConsultarCatalogos && !esVistaRepartidor && (
+          <nav
+            aria-label="Secciones de servicio a domicilio"
+            className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3"
+          >
             <button
               type="button"
-              onClick={() => void cargarPedidos({ incremental: false })}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-extrabold text-slate-700 hover:bg-slate-50"
+              onClick={() => setSearchParams({})}
+              className={`min-h-[38px] rounded-xl px-3.5 text-xs font-extrabold transition ${
+                tab === 'pedidos'
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
             >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              Actualizar
+              Pedidos
             </button>
-          )}
-        </div>
+            {puedeVerMotoristas && (
+              <button
+                type="button"
+                onClick={() => setSearchParams({ tab: 'motoristas' })}
+                aria-pressed={tab === 'motoristas'}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-extrabold transition ${
+                  tab === 'motoristas'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+                Motoristas
+              </button>
+            )}
+
+            <span className="mx-1 hidden h-5 w-px bg-slate-200 sm:inline-block" aria-hidden="true" />
+
+            <button
+              type="button"
+              onClick={() => setSearchParams({ tab: 'zonas' })}
+              className={`min-h-[38px] rounded-xl px-3 text-xs font-bold transition ${
+                tab === 'zonas'
+                  ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-200'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              Zonas
+            </button>
+            {canConfigurar && (
+              <button
+                type="button"
+                onClick={() => setSearchParams({ tab: 'recargo' })}
+                className={`min-h-[38px] rounded-xl px-3 text-xs font-bold transition ${
+                  tab === 'recargo'
+                    ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-200'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                Precios a domicilio
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSearchParams({ tab: 'clientes' })}
+              className={`min-h-[38px] rounded-xl px-3 text-xs font-bold transition ${
+                tab === 'clientes'
+                  ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-200'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              Clientes web
+            </button>
+          </nav>
+        )}
       </div>
 
       {error && <Alert type="error" message={error} />}
@@ -506,439 +576,683 @@ export const DomiciliosPage: React.FC = () => {
         <MotoristasPanel />
       ) : (
         <>
-          {/* KPIs rápidos del tablero */}
-          {resumen && !esVistaRepartidor && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              {(
-                [
-                  { label: 'Nuevos', est: 'NUEVO' as const, val: resumen.porEstado.NUEVO, color: 'text-sky-700' },
-                  { label: 'En cocina', est: 'EN_PREPARACION' as const, val: resumen.porEstado.EN_PREPARACION, color: 'text-amber-700' },
-                  { label: 'Listos', est: 'LISTO' as const, val: resumen.porEstado.LISTO, color: 'text-teal-700' },
-                  { label: 'En ruta', est: 'EN_RUTA' as const, val: resumen.porEstado.EN_RUTA, color: 'text-blue-700' },
-                  { label: 'Entregados', est: 'ENTREGADO' as const, val: resumen.porEstado.ENTREGADO, color: 'text-emerald-700' },
-                ]
-              ).map((k) => (
-                <button
-                  key={k.est}
-                  type="button"
-                  onClick={() => {
-                    setSoloPendientes(false);
-                    setEstadoFiltro(estadoFiltro === k.est ? '' : k.est);
-                    setPage(1);
-                  }}
-                  className={`rounded-2xl border p-3.5 text-left transition ${
-                    estadoFiltro === k.est && !soloPendientes
-                      ? 'border-brand-700 bg-brand-50 ring-2 ring-brand-200'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
-                  }`}
-                >
-                  <p className="text-xs font-bold uppercase text-slate-500">{k.label}</p>
-                  <p className={`mt-1 text-2xl font-black ${k.color}`}>{k.val}</p>
-                </button>
-              ))}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setSoloPendientes(!soloPendientes);
-                  setEstadoFiltro('');
-                  setPage(1);
-                }}
-                className={`rounded-2xl border p-3.5 text-left transition ${
-                  soloPendientes
-                    ? 'border-violet-600 bg-violet-50 ring-2 ring-violet-200'
-                    : resumen.pendientesLiquidarCount > 0
-                      ? 'border-violet-300 bg-violet-50/50 hover:bg-violet-50'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <p className="text-xs font-bold uppercase text-violet-800">Sin liquidar</p>
-                <p className="mt-1 text-2xl font-black text-violet-700">
-                  {resumen.pendientesLiquidarCount}
-                </p>
-              </button>
-            </div>
-          )}
-
-          {/* Filtros de tablero */}
+          {/* Barra única de estados + filtros secundarios plegables (solo personal) */}
           {!esVistaRepartidor && (
-            <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <Field label="Estado" className="min-w-[150px]">
-                <select
-                  value={estadoFiltro}
-                  disabled={soloPendientes}
-                  onChange={(e) => {
-                    setEstadoFiltro(e.target.value as EstadoPedidoDomicilio | '');
-                    setPage(1);
-                  }}
-                  className="min-h-[42px] w-full rounded-xl border border-slate-300 px-3 text-sm"
-                >
-                  <option value="">Todos los estados</option>
-                  {(Object.keys(ETIQUETA_ESTADO) as EstadoPedidoDomicilio[]).map((est) => (
-                    <option key={est} value={est}>
-                      {ETIQUETA_ESTADO[est]}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSoloPendientes(false);
+                      setEstadoFiltro('');
+                      setPage(1);
+                    }}
+                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition ${
+                      !estadoFiltro && !soloPendientes
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    Todos
+                  </button>
 
-              <Field label="Tipo de entrega" className="min-w-[155px]">
-                <select
-                  value={tipoEntregaFiltro}
-                  onChange={(e) => {
-                    setTipoEntregaFiltro(e.target.value as TipoEntregaPedido | '');
-                    setPage(1);
-                  }}
-                  className="min-h-[42px] w-full rounded-xl border border-slate-300 px-3 text-sm"
-                >
-                  <option value="">Todos</option>
-                  <option value="DELIVERY">Domicilio</option>
-                  <option value="LLEVAR">Para llevar (Web)</option>
-                </select>
-              </Field>
+                  {resumen &&
+                    (
+                      [
+                        { label: 'Nuevos', est: 'NUEVO' as const, val: resumen.porEstado.NUEVO, badge: 'bg-sky-100 text-sky-900' },
+                        { label: 'En cocina', est: 'EN_PREPARACION' as const, val: resumen.porEstado.EN_PREPARACION, badge: 'bg-amber-100 text-amber-900' },
+                        { label: 'Listos', est: 'LISTO' as const, val: resumen.porEstado.LISTO, badge: 'bg-teal-100 text-teal-900' },
+                        { label: 'En ruta', est: 'EN_RUTA' as const, val: resumen.porEstado.EN_RUTA, badge: 'bg-blue-100 text-blue-900' },
+                        { label: 'Entregados', est: 'ENTREGADO' as const, val: resumen.porEstado.ENTREGADO, badge: 'bg-emerald-100 text-emerald-900' },
+                      ]
+                    ).map((k) => {
+                      const activo = estadoFiltro === k.est && !soloPendientes;
+                      return (
+                        <button
+                          key={k.est}
+                          type="button"
+                          onClick={() => {
+                            setSoloPendientes(false);
+                            setEstadoFiltro(activo ? '' : k.est);
+                            setPage(1);
+                          }}
+                          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition ${
+                            activo
+                              ? 'bg-brand-700 text-white shadow-sm'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          <span>{k.label}</span>
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                              activo ? 'bg-white/20 text-white' : k.val > 0 ? k.badge : 'bg-slate-200/80 text-slate-500'
+                            }`}
+                          >
+                            {k.val}
+                          </span>
+                        </button>
+                      );
+                    })}
 
-              <Field label="Modalidad" className="min-w-[160px]">
-                <select
-                  value={modalidadFiltro}
-                  disabled={soloPendientes}
-                  onChange={(e) => {
-                    setModalidadFiltro(e.target.value as ModalidadPagoDomicilio | '');
-                    setPage(1);
-                  }}
-                  className="min-h-[42px] w-full rounded-xl border border-slate-300 px-3 text-sm"
-                >
-                  <option value="">Todas</option>
-                  <option value="CONTRA_ENTREGA">Contra entrega</option>
-                  <option value="PREPAGADO">Prepagado</option>
-                </select>
-              </Field>
+                  {resumen && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSoloPendientes(!soloPendientes);
+                        setEstadoFiltro('');
+                        setPage(1);
+                      }}
+                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition ${
+                        soloPendientes
+                          ? 'bg-violet-700 text-white shadow-sm'
+                          : resumen.pendientesLiquidarCount > 0
+                            ? 'bg-violet-100 text-violet-900 hover:bg-violet-200'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      <span>Sin liquidar</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                          soloPendientes
+                            ? 'bg-white/20 text-white'
+                            : resumen.pendientesLiquidarCount > 0
+                              ? 'bg-violet-700 text-white'
+                              : 'bg-slate-200 text-slate-500'
+                        }`}
+                      >
+                        {resumen.pendientesLiquidarCount}
+                      </span>
+                    </button>
+                  )}
+                </div>
 
-              <Field label="Zona" className="min-w-[160px]">
-                <select
-                  value={zonaFiltro}
-                  onChange={(e) => {
-                    setZonaFiltro(e.target.value ? Number(e.target.value) : '');
-                    setPage(1);
-                  }}
-                  className="min-h-[42px] w-full rounded-xl border border-slate-300 px-3 text-sm"
-                >
-                  <option value="">Todas las zonas</option>
-                  {zonas.map((z) => (
-                    <option key={z.id} value={z.id}>
-                      {z.nombre}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-expanded={mostrarFiltros}
+                    onClick={() => setMostrarFiltros((prev) => !prev)}
+                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                      mostrarFiltros || filtrosSecundariosActivos > 0
+                        ? 'border-brand-300 bg-brand-50 text-brand-800'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Filtros</span>
+                    {filtrosSecundariosActivos > 0 && (
+                      <span className="rounded-full bg-brand-700 px-1.5 py-0.5 text-[10px] font-black text-white">
+                        {filtrosSecundariosActivos}
+                      </span>
+                    )}
+                  </button>
 
-              {(estadoFiltro || modalidadFiltro || tipoEntregaFiltro || zonaFiltro || soloPendientes) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEstadoFiltro('');
-                    setModalidadFiltro('');
-                    setTipoEntregaFiltro('');
-                    setZonaFiltro('');
-                    setSoloPendientes(false);
-                    setPage(1);
-                  }}
-                  className="min-h-[42px] rounded-xl border border-slate-300 px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                >
-                  Limpiar filtros
-                </button>
+                  {hayAlgunFiltro && (
+                    <button
+                      type="button"
+                      onClick={limpiarTodosLosFiltros}
+                      className="min-h-[38px] rounded-xl px-2.5 text-xs font-bold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                    >
+                      Limpiar
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {mostrarFiltros && (
+                <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field label="Tipo de entrega">
+                    <select
+                      value={tipoEntregaFiltro}
+                      onChange={(e) => {
+                        setTipoEntregaFiltro(e.target.value as TipoEntregaPedido | '');
+                        setPage(1);
+                      }}
+                      className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                    >
+                      <option value="">Todos</option>
+                      <option value="DELIVERY">Domicilio</option>
+                      <option value="LLEVAR">Para llevar (Web)</option>
+                    </select>
+                  </Field>
+
+                  <Field label="Modalidad de pago">
+                    <select
+                      value={modalidadFiltro}
+                      disabled={soloPendientes}
+                      onChange={(e) => {
+                        setModalidadFiltro(e.target.value as ModalidadPagoDomicilio | '');
+                        setPage(1);
+                      }}
+                      className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm disabled:opacity-50"
+                    >
+                      <option value="">Todas</option>
+                      <option value="CONTRA_ENTREGA">Contra entrega</option>
+                      <option value="PREPAGADO">Prepagado</option>
+                    </select>
+                  </Field>
+
+                  <Field label="Zona">
+                    <select
+                      value={zonaFiltro}
+                      onChange={(e) => {
+                        setZonaFiltro(e.target.value ? Number(e.target.value) : '');
+                        setPage(1);
+                      }}
+                      className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                    >
+                      <option value="">Todas las zonas</option>
+                      {zonas.map((z) => (
+                        <option key={z.id} value={z.id}>
+                          {z.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+
+                  <Field label="Ver cerrados">
+                    <select
+                      value={estadoFiltro === 'CANCELADO' || estadoFiltro === 'FALLIDO' ? estadoFiltro : ''}
+                      disabled={soloPendientes}
+                      onChange={(e) => {
+                        setSoloPendientes(false);
+                        setEstadoFiltro(e.target.value as EstadoPedidoDomicilio | '');
+                        setPage(1);
+                      }}
+                      className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm disabled:opacity-50"
+                    >
+                      <option value="">Activos / Entregados</option>
+                      <option value="CANCELADO">Solo cancelados</option>
+                      <option value="FALLIDO">Solo fallidos</option>
+                    </select>
+                  </Field>
+                </div>
               )}
             </div>
           )}
 
+          {/* Switcher móvil súper simple para Repartidor: Disponibles vs Mis entregas */}
           {verDisponibles && (
-            <section className="space-y-3" aria-label="Pedidos disponibles">
-              <h2 className="text-base font-bold">Disponibles para tomar</h2>
-              {loading ? <TableSkeleton rows={3} cols={3} /> : disponibles.length === 0 ? (
-              <EmptyState icon={Bike} title="No hay pedidos disponibles" description="Los pedidos listos y sin repartidor aparecen aquí." />
-            ) : (
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {disponibles.map((pedido) => (
-                  <article key={pedido.id} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
-                    <h2 className="font-extrabold text-slate-900">{pedido.numeroPedido}</h2>
-                    <p className="text-sm text-slate-600">{pedido.zonaNombre} · {formatCurrency(pedido.total)}</p>
-                    <button type="button" disabled={procesandoId !== null} onClick={() => void gestionarComoRepartidor(pedido.id, 'tomar')}
-                      className="min-h-[44px] rounded-xl bg-teal-700 px-4 text-sm font-bold text-white hover:bg-teal-800 disabled:opacity-50">
-                      Elegir pedido
-                    </button>
-                  </article>
-                ))}
-              </div>
-            )}
-              {disponiblesMeta.totalPages > 1 && <Pagination meta={disponiblesMeta} onPageChange={setDisponiblesPage} />}
-            </section>
-          )}
-          {verDisponibles && <h2 className="text-base font-bold">Mis entregas en curso</h2>}
-          {/* Lista / Tarjetas (Vista móvil táctil para repartidor o tarjetas responsivas de tablero) */}
-          {loading ? (
-            <TableSkeleton rows={4} cols={5} />
-          ) : pedidos.length === 0 ? (
-            <EmptyState
-              icon={Bike}
-              title={esVistaRepartidor ? (verEntregados ? 'Todavía no tienes pedidos entregados' : 'No tienes entregas en curso') : 'Sin pedidos a domicilio'}
-              description={
-                esVistaRepartidor
-                  ? (verEntregados ? 'Aquí verás tus entregas completadas y su estado de liquidación.' : 'Escoge un pedido disponible para empezar una entrega.')
-                  : 'Registra pedidos desde Menú / Ventas seleccionando «Domicilio».'
-              }
-            />
-          ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {pedidos.map((p) => {
-                const siguiente = botonesSiguienteEstado(p);
-                const ocupado = procesandoId === p.id;
-                const puedeCancelarEste =
-                  canCancelar &&
-                  !esVistaRepartidor &&
-                  ['NUEVO', 'EN_PREPARACION', 'LISTO'].includes(p.estado);
-                const puedeFallarEste = canActualizar && p.estado === 'EN_RUTA';
-                const esperandoRepartidor = siguiente === 'EN_RUTA' && !p.repartidorId;
-
-                return (
-                  <article
-                    key={p.id}
-                    className={`flex flex-col justify-between rounded-2xl border bg-white p-4 shadow-sm transition ${
-                      p.pendienteLiquidar
-                        ? 'border-amber-400 ring-2 ring-amber-100'
-                        : 'border-slate-200'
-                    }`}
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-base font-black text-slate-900">
-                              {p.numeroPedido}
-                            </span>
-                            {p.estado === 'EN_RUTA' || p.estado === 'ENTREGADO' ? (
-                              <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${p.estado === 'EN_RUTA' ? 'bg-blue-100 text-blue-900' : 'bg-emerald-100 text-emerald-900'}`}>
-                                {ETIQUETA_ESTADO[p.estado]}
-                              </span>
-                            ) : <Badge variant={BADGE_ESTADO[p.estado]}>{ETIQUETA_ESTADO[p.estado]}</Badge>}
-                            {p.liquidadoEn && (
-                              <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-bold text-violet-900">
-                                Liquidado
-                              </span>
-                            )}
-                            <Badge variant={p.modalidadPago === 'PREPAGADO' ? 'success' : 'warning'}>
-                              {p.modalidadPago === 'PREPAGADO' ? 'Prepagado' : 'Contra entrega'}
-                            </Badge>
-                            {p.tipoEntrega === 'LLEVAR' && (
-                              <Badge variant="info">
-                                <span className="inline-flex items-center gap-1">
-                                  <Store className="h-3 w-3" aria-hidden="true" />
-                                  Para llevar
-                                </span>
-                              </Badge>
-                            )}
-                            {p.origen === 'WEB' && (
-                              <Badge variant="neutral">
-                                <span className="inline-flex items-center gap-1">
-                                  <Globe className="h-3 w-3" aria-hidden="true" />
-                                  Pedido Web
-                                </span>
-                              </Badge>
-                            )}
-                          </div>
-                          <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
-                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                            {formatDateTime(p.createdAt)} · ~{p.tiempoEstimadoMin} min
-                          </p>
-                        </div>
-                        <p className="text-right text-lg font-black text-brand-700">
-                          {formatCurrency(p.total)}
-                        </p>
-                      </div>
-
-                      <ProgresoPedido pedido={p} soloEntrega={esVistaRepartidor} />
-                      {!esVistaRepartidor && p.tipoEntrega === 'DELIVERY' && (
-                        <p className="text-xs text-slate-600">
-                          {p.repartidor ? `Repartidor: ${p.repartidor.nombreCompleto}` : 'Sin repartidor'}
-                        </p>
-                      )}
-                      <div className="space-y-1 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
-                        <p className="font-bold text-slate-900">{p.clienteNombre}</p>
-                        <p className="flex items-center gap-1.5">
-                          <Phone className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                          {esVistaRepartidor && !p.clienteTelefono.includes('*') ? (
-                            <a
-                              href={`tel:${p.clienteTelefono}`}
-                              className="font-bold text-brand-700 underline"
-                            >
-                              {p.clienteTelefono}
-                            </a>
-                          ) : (
-                            <span>{p.clienteTelefono}</span>
-                          )}
-                        </p>
-                        <p className="flex items-start gap-1.5">
-                          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
-                          <span>
-                            <strong>{p.zonaNombre}</strong>
-                            {p.direccion ? ` · ${p.direccion}` : ''}
-                            {p.referencia ? ` (Ref: ${p.referencia})` : ''}
-                          </span>
-                        </p>
-                        {p.modalidadPago === 'CONTRA_ENTREGA' && !p.liquidadoEn && (
-                          <p className="mt-1 rounded-lg bg-amber-100 px-2 py-1 font-extrabold text-amber-950">
-                            Cobrar al entregar: {formatCurrency(p.total)} ({p.metodoPagoEsperado})
-                            {p.montoConQuePaga && p.montoConQuePaga > p.total
-                              ? ` · Llevar vuelto ${formatCurrency(p.montoConQuePaga - p.total)}`
-                              : ''}
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Ítems resumidos */}
-                      <div className="space-y-0.5 text-xs text-slate-700">
-                        {p.detalles.map((d) => (
-                          <p key={d.id} className="truncate">
-                            <strong>{d.cantidad}×</strong> {d.nombrePlatillo}
-                            {d.notas ? ` (${d.notas})` : ''}
-                          </p>
-                        ))}
-                        <p className="text-slate-500">
-                          {p.tipoEntrega === 'LLEVAR' ? 'Para llevar' : `Envío: ${formatCurrency(p.costoEnvio)}`}
-                          {p.comanda ? ` · Comanda ${p.comanda.numeroComanda} (${p.comanda.estadoCocina})` : ''}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Botones de acción (táctiles >= 44px para móvil y escritorio) */}
-                    <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                      {esperandoRepartidor && <p className="text-sm text-slate-600">Pendiente de que un repartidor tome el pedido.</p>}
-                      {siguiente && !esperandoRepartidor && (
-                        <button
-                          type="button"
-                          disabled={ocupado}
-                          onClick={() => void handleAvanzarEstado(p, siguiente)}
-                          className={`flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold text-white disabled:opacity-50 ${COLOR_ACCION[siguiente] ?? 'bg-slate-700 hover:bg-slate-800'}`}
-                        >
-                          {siguiente === 'EN_PREPARACION' ? (
-                            <ChefHat className="h-4 w-4" aria-hidden="true" />
-                          ) : siguiente === 'EN_RUTA' ? (
-                            <Truck className="h-4 w-4" aria-hidden="true" />
-                          ) : (
-                            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                          )}
-                          {siguiente === 'EN_PREPARACION'
-                            ? p.origen === 'WEB'
-                              ? 'Confirmar y enviar a cocina'
-                              : 'Iniciar cocina'
-                            : siguiente === 'LISTO'
-                              ? 'Marcar listo'
-                              : siguiente === 'EN_RUTA'
-                                ? 'Marcar en ruta'
-                                : p.tipoEntrega === 'LLEVAR'
-                                  ? 'Entregar en mostrador'
-                                  : 'Marcar entregado'}
-                        </button>
-                      )}
-
-                      {esRepartidor && p.pendienteLiquidar && p.requiereConfirmacionRepartidor && !p.confirmadoRepartidorEn && (
-                        <button type="button" disabled={ocupado} onClick={() => void gestionarComoRepartidor(p.id, 'confirmar')}
-                          className="min-h-[46px] rounded-xl bg-violet-700 px-3 text-xs font-extrabold text-white hover:bg-violet-800 disabled:opacity-50">
-                          Confirmar cobro entregado a caja
-                        </button>
-                      )}
-                      {p.pendienteLiquidar && p.requiereConfirmacionRepartidor && (p.confirmadoRepartidorEn || !esRepartidor) && (
-                        <span className="self-center text-xs font-semibold text-violet-900">
-                          {p.confirmadoRepartidorEn ? 'Confirmado por el Repartidor · Pendiente de Caja' : !esRepartidor ? 'Pendiente de confirmación del Repartidor' : ''}
-                        </span>
-                      )}
-                      {canLiquidar && p.pendienteLiquidar && (
-                        <button
-                          type="button"
-                          onClick={() => setLiquidarTarget(p)}
-                          disabled={p.requiereConfirmacionRepartidor && !p.confirmadoRepartidorEn}
-                          className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-700 px-3 text-xs font-extrabold text-white hover:bg-violet-800 disabled:opacity-50"
-                        >
-                          <DollarSign className="h-4 w-4" aria-hidden="true" />
-                          Liquidar cobro
-                        </button>
-                      )}
-
-                      {puedeCancelarEste && (
-                        <button
-                          type="button"
-                          disabled={ocupado}
-                          onClick={() => {
-                            setCierreTarget({ pedido: p, estadoNuevo: 'CANCELADO' });
-                            setMotivoCierre('');
-                          }}
-                          className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 text-xs font-bold text-red-700 hover:bg-red-100"
-                        >
-                          <XCircle className="h-4 w-4" aria-hidden="true" />
-                          Cancelar
-                        </button>
-                      )}
-
-                      {puedeFallarEste && (
-                        <button
-                          type="button"
-                          disabled={ocupado}
-                          onClick={() => {
-                            setCierreTarget({ pedido: p, estadoNuevo: 'FALLIDO' });
-                            setMotivoCierre('');
-                          }}
-                          className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 text-xs font-bold text-red-700 hover:bg-red-100"
-                        >
-                          <XCircle className="h-4 w-4" aria-hidden="true" />
-                          Fallido
-                        </button>
-                      )}
-
-                      {!esVistaRepartidor && p.comanda && (
-                        <button
-                          type="button"
-                          onClick={() => imprimirPedido(p, 'cocina')}
-                          aria-label={`Imprimir comanda de cocina ${p.numeroPedido}`}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                        >
-                          <Printer className="h-4 w-4" aria-hidden="true" />
-                          Comanda
-                        </button>
-                      )}
-                      {p.tipoEntrega === 'DELIVERY' && (p.estado === 'EN_RUTA' || (!esVistaRepartidor && p.estado === 'ENTREGADO')) && (
-                          <button
-                            type="button"
-                            onClick={() => imprimirPedido(p, 'entrega')}
-                            aria-label={`Imprimir ticket de entrega ${p.numeroPedido}`}
-                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                          >
-                            <Printer className="h-4 w-4" aria-hidden="true" />
-                            Ticket de entrega
-                          </button>
-                      )}
-                      {!esVistaRepartidor && (
-                          <button
-                            type="button"
-                            onClick={() => void abrirDetalle(p.id)}
-                            aria-label={`Ver detalle e historial de ${p.numeroPedido}`}
-                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-300 px-2.5 text-slate-700 hover:bg-slate-100"
-                            title="Ver detalle e historial"
-                          >
-                            <Eye className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
+            <div
+              role="tablist"
+              aria-label="Vista de repartidor"
+              className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={subVistaRepartidorActiva === 'disponibles'}
+                onClick={() => setSubVistaRepartidor('disponibles')}
+                className={`flex min-h-[46px] items-center justify-center gap-2 rounded-xl px-3 text-sm font-extrabold transition ${
+                  subVistaRepartidorActiva === 'disponibles'
+                    ? 'bg-teal-700 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <span>Disponibles</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-black ${
+                    subVistaRepartidorActiva === 'disponibles'
+                      ? 'bg-white/20 text-white'
+                      : disponiblesMeta.total > 0
+                        ? 'bg-teal-100 text-teal-900'
+                        : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {disponiblesMeta.total}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={subVistaRepartidorActiva === 'mis-entregas'}
+                onClick={() => setSubVistaRepartidor('mis-entregas')}
+                className={`flex min-h-[46px] items-center justify-center gap-2 rounded-xl px-3 text-sm font-extrabold transition ${
+                  subVistaRepartidorActiva === 'mis-entregas'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <span>Mis entregas</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-black ${
+                    subVistaRepartidorActiva === 'mis-entregas'
+                      ? 'bg-white/20 text-white'
+                      : pedidos.length > 0
+                        ? 'bg-blue-100 text-blue-900'
+                        : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {meta.total || pedidos.length}
+                </span>
+              </button>
             </div>
           )}
 
-          {meta.totalPages > 1 && (
-            <Pagination
-              meta={meta}
-              onPageChange={(nextPage) => {
-                setPage(nextPage);
-              }}
-            />
+          {/* Lista de disponibles para el Repartidor */}
+          {verDisponibles && subVistaRepartidorActiva === 'disponibles' ? (
+            <section className="space-y-3" aria-label="Pedidos disponibles">
+              {loading ? (
+                <TableSkeleton rows={3} cols={3} />
+              ) : disponibles.length === 0 ? (
+                <EmptyState
+                  icon={Bike}
+                  title="No hay pedidos disponibles ahora"
+                  description="Cuando cocina marque un pedido a domicilio como Listo, aparecerá aquí para que lo puedas tomar."
+                />
+              ) : (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {disponibles.map((pedido) => (
+                    <article
+                      key={pedido.id}
+                      className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 border-l-4 border-l-teal-500 bg-white p-4 shadow-sm"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
+                            Listo para recoger
+                          </span>
+                          <h2 className="text-lg font-black text-slate-900">{pedido.numeroPedido}</h2>
+                          <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+                            <MapPin className="h-4 w-4 shrink-0 text-teal-600" aria-hidden="true" />
+                            {pedido.zonaNombre}
+                          </p>
+                          <p className="flex items-center gap-1 text-xs text-slate-500">
+                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                            {formatDateTime(pedido.createdAt)}
+                          </p>
+                        </div>
+                        <p className="text-right text-xl font-black text-brand-700">
+                          {formatCurrency(pedido.total)}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={procesandoId !== null}
+                        onClick={() => void gestionarComoRepartidor(pedido.id, 'tomar')}
+                        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
+                      >
+                        <Bike className="h-4 w-4" aria-hidden="true" />
+                        Elegir pedido
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              )}
+              {disponiblesMeta.totalPages > 1 && (
+                <Pagination meta={disponiblesMeta} onPageChange={setDisponiblesPage} />
+              )}
+            </section>
+          ) : (
+            <>
+              {/* Tarjetas de pedidos (Tablero operativo o Mis entregas del repartidor) */}
+              {loading ? (
+                <TableSkeleton rows={4} cols={4} />
+              ) : pedidos.length === 0 ? (
+                <EmptyState
+                  icon={Bike}
+                  title={
+                    esVistaRepartidor
+                      ? verEntregados
+                        ? 'Todavía no tienes pedidos entregados'
+                        : 'No tienes entregas en curso'
+                      : hayAlgunFiltro
+                        ? 'No hay pedidos con ese filtro'
+                        : 'Sin pedidos por ahora'
+                  }
+                  description={
+                    esVistaRepartidor
+                      ? verEntregados
+                        ? 'Aquí verás tus entregas completadas y su estado de cobro en caja.'
+                        : 'Revisa la pestaña Disponibles para tomar un pedido listo.'
+                      : hayAlgunFiltro
+                        ? 'Prueba limpiar los filtros para ver todos los pedidos.'
+                        : 'Los pedidos del menú web y de Menú / Ventas (A Domicilio) aparecerán aquí.'
+                  }
+                />
+              ) : (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {pedidos.map((p) => {
+                    const siguiente = botonesSiguienteEstado(p);
+                    const ocupado = procesandoId === p.id;
+                    const puedeCancelarEste =
+                      canCancelar &&
+                      !esVistaRepartidor &&
+                      ['NUEVO', 'EN_PREPARACION', 'LISTO'].includes(p.estado);
+                    const puedeFallarEste = canActualizar && p.estado === 'EN_RUTA';
+                    const esperandoRepartidor = siguiente === 'EN_RUTA' && !p.repartidorId;
+                    const itemsVisibles = p.detalles.slice(0, 3);
+                    const itemsRestantes = Math.max(0, p.detalles.length - itemsVisibles.length);
+                    const tieneSecundarias =
+                      puedeCancelarEste ||
+                      puedeFallarEste ||
+                      (!esVistaRepartidor && Boolean(p.comanda)) ||
+                      (p.tipoEntrega === 'DELIVERY' &&
+                        (p.estado === 'EN_RUTA' || (!esVistaRepartidor && p.estado === 'ENTREGADO'))) ||
+                      !esVistaRepartidor;
+
+                    return (
+                      <article
+                        key={p.id}
+                        className={`flex flex-col justify-between rounded-2xl border border-slate-200 border-l-4 ${
+                          p.pendienteLiquidar ? 'border-l-violet-500 ring-1 ring-violet-200' : BORDE_ESTADO[p.estado]
+                        } bg-white p-4 shadow-sm transition hover:shadow-md`}
+                      >
+                        <div className="space-y-3">
+                          {/* Cabecera: Número, estado y total */}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-base font-black text-slate-900">
+                                  {p.numeroPedido}
+                                </span>
+                                {p.estado === 'EN_RUTA' || p.estado === 'ENTREGADO' ? (
+                                  <span
+                                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                      p.estado === 'EN_RUTA'
+                                        ? 'bg-blue-100 text-blue-900'
+                                        : 'bg-emerald-100 text-emerald-900'
+                                    }`}
+                                  >
+                                    {ETIQUETA_ESTADO[p.estado]}
+                                  </span>
+                                ) : (
+                                  <Badge variant={BADGE_ESTADO[p.estado]}>
+                                    {ETIQUETA_ESTADO[p.estado]}
+                                  </Badge>
+                                )}
+                                {p.liquidadoEn && (
+                                  <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-900">
+                                    Liquidado
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="h-3 w-3" aria-hidden="true" />
+                                  {formatDateTime(p.createdAt)}
+                                </span>
+                                {p.origen === 'WEB' && (
+                                  <span className="inline-flex items-center gap-0.5 font-semibold text-slate-600">
+                                    <Globe className="h-3 w-3" aria-hidden="true" />
+                                    Pedido Web
+                                  </span>
+                                )}
+                                {p.tipoEntrega === 'LLEVAR' && (
+                                  <span className="inline-flex items-center gap-0.5 font-semibold text-sky-700">
+                                    <Store className="h-3 w-3" aria-hidden="true" />
+                                    Para llevar
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="shrink-0 text-right">
+                              <p className="text-lg font-black leading-tight text-slate-900">
+                                {formatCurrency(p.total)}
+                              </p>
+                              <p
+                                className={`text-[11px] font-bold ${
+                                  p.modalidadPago === 'PREPAGADO'
+                                    ? 'text-emerald-700'
+                                    : 'text-amber-700'
+                                }`}
+                              >
+                                {p.modalidadPago === 'PREPAGADO' ? 'Prepagado' : 'Contra entrega'}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Barra limpia de progreso */}
+                          <ProgresoPedido pedido={p} soloEntrega={esVistaRepartidor} />
+
+                          {/* Bloque central: Cliente, dirección y cobro */}
+                          <div className="space-y-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="font-extrabold text-slate-900">{p.clienteNombre}</p>
+                              {!esVistaRepartidor && p.tipoEntrega === 'DELIVERY' && (
+                                <span
+                                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                    p.repartidor
+                                      ? 'bg-blue-50 text-blue-800'
+                                      : 'bg-slate-200/70 text-slate-600'
+                                  }`}
+                                >
+                                  <User className="h-3 w-3" aria-hidden="true" />
+                                  {p.repartidor ? p.repartidor.nombreCompleto : 'Sin motorista'}
+                                </span>
+                              )}
+                            </div>
+
+                            <p className="flex items-start gap-1.5 text-slate-700">
+                              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                              <span>
+                                <strong className="text-slate-900">{p.zonaNombre}</strong>
+                                {p.direccion ? ` · ${p.direccion}` : ''}
+                                {p.referencia ? (
+                                  <span className="block text-slate-500">Ref: {p.referencia}</span>
+                                ) : null}
+                              </span>
+                            </p>
+
+                            {esVistaRepartidor && !p.clienteTelefono.includes('*') ? (
+                              <a
+                                href={`tel:${p.clienteTelefono}`}
+                                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-brand-200 bg-white px-3 text-xs font-extrabold text-brand-700 transition hover:bg-brand-50"
+                              >
+                                <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                                Llamar · {p.clienteTelefono}
+                              </a>
+                            ) : (
+                              <p className="flex items-center gap-1.5 text-slate-600">
+                                <Phone className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                                <span>{p.clienteTelefono}</span>
+                              </p>
+                            )}
+
+                            {p.modalidadPago === 'CONTRA_ENTREGA' && !p.liquidadoEn && (
+                              <div className="rounded-lg bg-amber-100/90 px-2.5 py-1.5 font-extrabold text-amber-950">
+                                Cobrar {formatCurrency(p.total)} ({p.metodoPagoEsperado === 'TARJETA' ? 'Tarjeta' : 'Efectivo'})
+                                {p.montoConQuePaga && p.montoConQuePaga > p.total
+                                  ? ` · Vuelto ${formatCurrency(p.montoConQuePaga - p.total)}`
+                                  : ''}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Resumen corto de platillos */}
+                          <div className="space-y-1 text-xs text-slate-700">
+                            {itemsVisibles.map((d) => (
+                              <p key={d.id} className="truncate">
+                                <span className="font-extrabold text-slate-900">{d.cantidad}×</span>{' '}
+                                {d.nombrePlatillo}
+                                {d.notas ? <span className="text-slate-500"> ({d.notas})</span> : ''}
+                              </p>
+                            ))}
+                            {itemsRestantes > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => void abrirDetalle(p.id)}
+                                className="text-[11px] font-bold text-brand-700 hover:underline"
+                              >
+                                +{itemsRestantes} platillo(s) más…
+                              </button>
+                            )}
+                            <p className="pt-0.5 text-[11px] text-slate-400">
+                              {p.tipoEntrega === 'LLEVAR'
+                                ? 'Recoger en sucursal'
+                                : `Envío ${formatCurrency(p.costoEnvio)}`}
+                              {p.comanda ? ` · Comanda ${p.comanda.numeroComanda}` : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Pie de tarjeta en 2 niveles: Acción principal arriba, utilidades abajo */}
+                        <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
+                          {esperandoRepartidor && (
+                            <p className="rounded-xl bg-slate-100 px-3 py-2 text-center text-xs font-semibold text-slate-600">
+                              Esperando que un motorista tome el pedido
+                            </p>
+                          )}
+
+                          {siguiente && !esperandoRepartidor && (
+                            <button
+                              type="button"
+                              disabled={ocupado}
+                              onClick={() => void handleAvanzarEstado(p, siguiente)}
+                              className={`flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white shadow-sm transition disabled:opacity-50 ${
+                                COLOR_ACCION[siguiente] ?? 'bg-slate-800 hover:bg-slate-900'
+                              }`}
+                            >
+                              {siguiente === 'EN_PREPARACION' ? (
+                                <ChefHat className="h-4 w-4" aria-hidden="true" />
+                              ) : siguiente === 'EN_RUTA' ? (
+                                <Truck className="h-4 w-4" aria-hidden="true" />
+                              ) : (
+                                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                              )}
+                              {siguiente === 'EN_PREPARACION'
+                                ? p.origen === 'WEB'
+                                  ? 'Confirmar y enviar a cocina'
+                                  : 'Iniciar cocina'
+                                : siguiente === 'LISTO'
+                                  ? 'Marcar listo'
+                                  : siguiente === 'EN_RUTA'
+                                    ? 'Salir en ruta'
+                                    : p.tipoEntrega === 'LLEVAR'
+                                      ? 'Entregar en mostrador'
+                                      : 'Marcar entregado'}
+                            </button>
+                          )}
+
+                          {esRepartidor &&
+                            p.pendienteLiquidar &&
+                            p.requiereConfirmacionRepartidor &&
+                            !p.confirmadoRepartidorEn && (
+                              <button
+                                type="button"
+                                disabled={ocupado}
+                                onClick={() => void gestionarComoRepartidor(p.id, 'confirmar')}
+                                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-violet-700 px-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-violet-800 disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                                Confirmar cobro entregado a caja
+                              </button>
+                            )}
+
+                          {p.pendienteLiquidar &&
+                            p.requiereConfirmacionRepartidor &&
+                            (p.confirmadoRepartidorEn || !esRepartidor) && (
+                              <p className="rounded-lg bg-violet-50 px-2.5 py-1.5 text-center text-[11px] font-bold text-violet-900">
+                                {p.confirmadoRepartidorEn
+                                  ? 'Cobro confirmado por motorista · Listo para liquidar en caja'
+                                  : 'Esperando confirmación de cobro del motorista'}
+                              </p>
+                            )}
+
+                          {canLiquidar && p.pendienteLiquidar && (
+                            <button
+                              type="button"
+                              onClick={() => setLiquidarTarget(p)}
+                              disabled={p.requiereConfirmacionRepartidor && !p.confirmadoRepartidorEn}
+                              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-violet-700 px-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-violet-800 disabled:opacity-50"
+                            >
+                              <DollarSign className="h-4 w-4" aria-hidden="true" />
+                              Liquidar cobro
+                            </button>
+                          )}
+
+                          {/* Fila secundaria discreta */}
+                          {tieneSecundarias && (
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {!esVistaRepartidor && p.comanda && (
+                                  <button
+                                    type="button"
+                                    onClick={() => imprimirPedido(p, 'cocina')}
+                                    aria-label={`Imprimir comanda de cocina ${p.numeroPedido}`}
+                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                                  >
+                                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Comanda
+                                  </button>
+                                )}
+                                {p.tipoEntrega === 'DELIVERY' &&
+                                  (p.estado === 'EN_RUTA' ||
+                                    (!esVistaRepartidor && p.estado === 'ENTREGADO')) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => imprimirPedido(p, 'entrega')}
+                                      aria-label={`Imprimir ticket de entrega ${p.numeroPedido}`}
+                                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                                    >
+                                      <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                                      Ticket
+                                    </button>
+                                  )}
+                                {!esVistaRepartidor && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void abrirDetalle(p.id)}
+                                    aria-label={`Ver detalle e historial de ${p.numeroPedido}`}
+                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                                    title="Ver detalle e historial"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Detalle
+                                  </button>
+                                )}
+                              </div>
+
+                              {puedeCancelarEste && (
+                                <button
+                                  type="button"
+                                  disabled={ocupado}
+                                  onClick={() => {
+                                    setCierreTarget({ pedido: p, estadoNuevo: 'CANCELADO' });
+                                    setMotivoCierre('');
+                                  }}
+                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 text-xs font-bold text-rose-600 transition hover:bg-rose-50 hover:text-rose-700"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Cancelar
+                                </button>
+                              )}
+
+                              {puedeFallarEste && (
+                                <button
+                                  type="button"
+                                  disabled={ocupado}
+                                  onClick={() => {
+                                    setCierreTarget({ pedido: p, estadoNuevo: 'FALLIDO' });
+                                    setMotivoCierre('');
+                                  }}
+                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 text-xs font-bold text-rose-600 transition hover:bg-rose-50 hover:text-rose-700"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Fallido
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+
+              {meta.totalPages > 1 && (
+                <Pagination
+                  meta={meta}
+                  onPageChange={(nextPage) => {
+                    setPage(nextPage);
+                  }}
+                />
+              )}
+            </>
           )}
         </>
       )}
