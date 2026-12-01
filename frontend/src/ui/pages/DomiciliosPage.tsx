@@ -95,6 +95,10 @@ export const DomiciliosPage: React.FC = () => {
   const canConfigurar = can('domicilios:configurar');
   const canAnularFacturaDirecto = can('facturas:anular');
   const rolCodigo = usuario?.rol.codigo ?? '';
+  const esMotorista = rolCodigo === 'MOTORISTA';
+  const [vistaMotorista, setVistaMotorista] = useState<'disponibles' | 'mios'>('disponibles');
+  const verDisponibles = esMotorista && vistaMotorista === 'disponibles';
+  const [disponibles, setDisponibles] = useState<Awaited<ReturnType<typeof domiciliosService.listarDisponibles>>['items']>([]);
 
   const [tab, setTab] = useState<'pedidos' | 'zonas' | 'clientes'>(() => {
     const tabParam = searchParams.get('tab');
@@ -155,15 +159,22 @@ export const DomiciliosPage: React.FC = () => {
 
   const cargarPedidos = useCallback(
     async (opts?: { incremental?: boolean; targetPage?: number }) => {
-      const incremental = Boolean(opts?.incremental && ultimoServerTimeRef.current);
+      const incremental = Boolean(opts?.incremental && ultimoServerTimeRef.current && !esMotorista);
       const paginaConsulta = opts?.targetPage ?? page;
 
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
 
-      if (!incremental) setLoading(true);
+      if (!opts?.incremental) setLoading(true);
       try {
+        if (verDisponibles) {
+          const res = await domiciliosService.listarDisponibles(paginaConsulta, controller.signal);
+          setDisponibles(res.items);
+          setMeta(res.meta);
+          setError(null);
+          return;
+        }
         const res = await domiciliosService.listarPedidos(
           {
             page: incremental ? 1 : paginaConsulta,
@@ -173,7 +184,7 @@ export const DomiciliosPage: React.FC = () => {
             tipoEntrega: tipoEntregaFiltro,
             zonaEntregaId: zonaFiltro,
             pendientesLiquidar: soloPendientes,
-            soloActivos: esVistaRepartidor && !estadoFiltro ? true : undefined,
+            soloActivos: esMotorista ? false : esVistaRepartidor && !estadoFiltro ? true : undefined,
             desde: incremental ? ultimoServerTimeRef.current ?? undefined : undefined,
           },
           controller.signal,
@@ -208,7 +219,7 @@ export const DomiciliosPage: React.FC = () => {
         }
       }
     },
-    [page, estadoFiltro, modalidadFiltro, tipoEntregaFiltro, soloPendientes, zonaFiltro, esVistaRepartidor],
+    [page, estadoFiltro, modalidadFiltro, tipoEntregaFiltro, soloPendientes, zonaFiltro, esVistaRepartidor, esMotorista, verDisponibles],
   );
 
   useEffect(() => {
@@ -299,6 +310,31 @@ export const DomiciliosPage: React.FC = () => {
     }
   }
 
+  async function gestionarComoMotorista(id: number, accion: 'tomar' | 'confirmar') {
+    if (procesandoId !== null) return;
+    setProcesandoId(id);
+    setError(null);
+    setFeedback(null);
+    try {
+      if (accion === 'tomar') {
+        await domiciliosService.tomarPedido(id);
+        setPage(1);
+        setVistaMotorista('mios');
+        setFeedback('Pedido recibido. Ya aparece en Mis pedidos.');
+      } else {
+        await domiciliosService.confirmarCobroMotorista(id);
+        setFeedback('Confirmaste la entrega del cobro. Caja ya puede liquidar el pedido.');
+        await cargarPedidos({ incremental: false });
+      }
+      window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
+    } catch (err) {
+      await cargarPedidos({ incremental: false });
+      setError(err instanceof Error ? err.message : 'No se pudo actualizar el pedido.');
+    } finally {
+      setProcesandoId(null);
+    }
+  }
+
   const confirmarCierreNegativo = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cierreTarget) return;
@@ -383,10 +419,10 @@ export const DomiciliosPage: React.FC = () => {
           </div>
           <div>
             <h1 className="text-2xl font-extrabold text-slate-900">
-              {esVistaRepartidor ? 'Pedidos en línea · Mis entregas' : 'Pedidos en línea'}
+              {esMotorista ? 'Pedidos en línea · Motorista' : esVistaRepartidor ? 'Pedidos en línea · Mis entregas' : 'Pedidos en línea'}
             </h1>
             <p className="text-xs text-slate-600">
-              {esVistaRepartidor
+              {esMotorista ? 'Toma los pedidos listos para repartir y confirma el cobro al entregarlo a caja.' : esVistaRepartidor
                 ? 'Entregas activas asignadas a tu usuario · Actualización automática'
                 : 'Tablero operativo en tiempo real para pedidos a domicilio, para llevar y liquidación en caja'}
             </p>
@@ -613,8 +649,39 @@ export const DomiciliosPage: React.FC = () => {
             </div>
           )}
 
+          {esMotorista && (
+            <nav aria-label="Vistas del Motorista" className="flex flex-wrap gap-2">
+              {(['disponibles', 'mios'] as const).map((vista) => (
+                <button key={vista} type="button" aria-pressed={vista === vistaMotorista} onClick={() => {
+                  if (vista === vistaMotorista) return;
+                  setPage(1);
+                  setVistaMotorista(vista);
+                }} className={`min-h-[44px] rounded-xl border px-4 text-sm font-bold ${vista === vistaMotorista ? 'bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'}`}>
+                  {vista === 'disponibles' ? 'Pedidos pendientes' : 'Mis pedidos'}
+                </button>
+              ))}
+            </nav>
+          )}
+          {verDisponibles && (
+            loading ? <TableSkeleton rows={3} cols={3} /> : disponibles.length === 0 ? (
+              <EmptyState icon={Bike} title="No hay pedidos disponibles" description="Los pedidos listos y sin motorista aparecen aquí." />
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {disponibles.map((pedido) => (
+                  <article key={pedido.id} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+                    <h2 className="font-extrabold text-slate-900">{pedido.numeroPedido}</h2>
+                    <p className="text-sm text-slate-600">{pedido.zonaNombre} · {formatCurrency(pedido.total)}</p>
+                    <button type="button" disabled={procesandoId !== null} onClick={() => void gestionarComoMotorista(pedido.id, 'tomar')}
+                      className="min-h-[44px] rounded-xl bg-teal-700 px-4 text-sm font-bold text-white hover:bg-teal-800 disabled:opacity-50">
+                      Elegir pedido
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )
+          )}
           {/* Lista / Tarjetas (Vista móvil táctil para repartidor o tarjetas responsivas de tablero) */}
-          {loading ? (
+          {!verDisponibles && (loading ? (
             <TableSkeleton rows={4} cols={5} />
           ) : pedidos.length === 0 ? (
             <EmptyState
@@ -635,7 +702,7 @@ export const DomiciliosPage: React.FC = () => {
                   canCancelar &&
                   !esVistaRepartidor &&
                   ['NUEVO', 'EN_PREPARACION', 'LISTO'].includes(p.estado);
-                const puedeFallarEste = canActualizar && p.estado === 'EN_RUTA';
+                const puedeFallarEste = !esMotorista && canActualizar && p.estado === 'EN_RUTA';
                 const puedeAsignarEste = canAsignar && p.tipoEntrega === 'DELIVERY' &&
                   ['NUEVO', 'EN_PREPARACION', 'LISTO'].includes(p.estado);
                 const faltaMotorista = puedeAsignarEste && siguiente === 'EN_RUTA' && !p.repartidorId;
@@ -696,7 +763,7 @@ export const DomiciliosPage: React.FC = () => {
                         </p>
                       </div>
 
-                      <ProgresoPedido pedido={p} soloEntrega={esVistaRepartidor} />
+                      <ProgresoPedido pedido={p} soloEntrega={esVistaRepartidor} esMotorista={esMotorista} />
                       {!esVistaRepartidor && p.tipoEntrega === 'DELIVERY' && (
                         <p className="text-xs text-slate-600">
                           {p.repartidor ? `Motorista: ${p.repartidor.nombreCompleto}` : 'Motorista sin asignar'}
@@ -780,18 +847,30 @@ export const DomiciliosPage: React.FC = () => {
                             : siguiente === 'LISTO'
                               ? 'Marcar listo'
                               : siguiente === 'EN_RUTA'
-                                ? 'Marcar en ruta'
+                                ? esMotorista ? 'Marcar en camino' : 'Marcar en ruta'
                                 : p.tipoEntrega === 'LLEVAR'
                                   ? 'Entregar en mostrador'
                                   : 'Marcar entregado'}
                         </button>
                       )}
 
+                      {esMotorista && p.pendienteLiquidar && p.requiereConfirmacionMotorista && !p.confirmadoMotoristaEn && (
+                        <button type="button" disabled={ocupado} onClick={() => void gestionarComoMotorista(p.id, 'confirmar')}
+                          className="min-h-[46px] rounded-xl bg-violet-700 px-3 text-xs font-extrabold text-white hover:bg-violet-800 disabled:opacity-50">
+                          Confirmar cobro entregado a caja
+                        </button>
+                      )}
+                      {p.pendienteLiquidar && p.requiereConfirmacionMotorista && (
+                        <span className="self-center text-xs font-semibold text-violet-900">
+                          {p.confirmadoMotoristaEn ? 'Confirmado por el Motorista · Pendiente de Caja' : !esMotorista ? 'Pendiente de confirmación del Motorista' : ''}
+                        </span>
+                      )}
                       {canLiquidar && p.pendienteLiquidar && (
                         <button
                           type="button"
                           onClick={() => setLiquidarTarget(p)}
-                          className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-700 px-3 text-xs font-extrabold text-white hover:bg-violet-800"
+                          disabled={p.requiereConfirmacionMotorista && !p.confirmadoMotoristaEn}
+                          className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-700 px-3 text-xs font-extrabold text-white hover:bg-violet-800 disabled:opacity-50"
                         >
                           <DollarSign className="h-4 w-4" aria-hidden="true" />
                           Liquidar cobro
@@ -855,7 +934,7 @@ export const DomiciliosPage: React.FC = () => {
                 );
               })}
             </div>
-          )}
+          ))}
 
           {meta.totalPages > 1 && (
             <Pagination

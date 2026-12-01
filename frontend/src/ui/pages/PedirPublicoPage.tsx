@@ -67,7 +67,7 @@ const PASOS_LLEVAR: Array<{ estado: EstadoPedidoDomicilio; label: string; desc: 
 const PASOS_DELIVERY: Array<{ estado: EstadoPedidoDomicilio; label: string; desc: string }> = [
   { estado: 'NUEVO', label: 'Recibido', desc: 'Esperando confirmación del restaurante' },
   { estado: 'EN_PREPARACION', label: 'En cocina', desc: 'Estamos preparando tu orden' },
-  { estado: 'EN_RUTA', label: 'En camino', desc: 'Nuestro repartidor va hacia tu dirección' },
+  { estado: 'EN_RUTA', label: 'En ruta', desc: 'Nuestro repartidor va hacia tu dirección' },
   { estado: 'ENTREGADO', label: 'Entregado', desc: '¡Buen provecho!' },
 ];
 

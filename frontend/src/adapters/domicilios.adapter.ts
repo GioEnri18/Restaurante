@@ -147,6 +147,8 @@ export const domiciliosAdapter = {
       referenciaPagoLiquidacion:
         typeof d.referenciaPagoLiquidacion === 'string' ? d.referenciaPagoLiquidacion : null,
       liquidadoEn: typeof d.liquidadoEn === 'string' ? d.liquidadoEn : null,
+      requiereConfirmacionMotorista: Boolean(d.requiereConfirmacionMotorista),
+      confirmadoMotoristaEn: typeof d.confirmadoMotoristaEn === 'string' ? d.confirmadoMotoristaEn : null,
       motivoCierre: typeof d.motivoCierre === 'string' ? d.motivoCierre : null,
       mermaGenerada: Boolean(d.mermaGenerada),
       facturaAnuladaCierre: Boolean(d.facturaAnuladaCierre),

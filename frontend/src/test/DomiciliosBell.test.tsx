@@ -69,6 +69,8 @@ function crearPedidoMock(
     diferenciaLiquidacion: null,
     referenciaPagoLiquidacion: null,
     liquidadoEn: null,
+    requiereConfirmacionMotorista: false,
+    confirmadoMotoristaEn: null,
     motivoCierre: null,
     mermaGenerada: false,
     facturaAnuladaCierre: false,

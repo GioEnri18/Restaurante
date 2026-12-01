@@ -158,6 +158,8 @@ function formatearPedido(pedido, user, incluirHistorial = false) {
     mermaGenerada: Boolean(plain.mermaGenerada),
     facturaAnuladaCierre: Boolean(plain.facturaAnuladaCierre),
     pendienteLiquidar: esPendienteDeLiquidar(plain),
+    requiereConfirmacionMotorista: plain.requiereConfirmacionMotorista === true,
+    confirmadoMotoristaEn: plain.confirmadoMotoristaEn ?? null,
     asignadoEn: plain.asignadoEn ?? null,
     despachadoEn: plain.despachadoEn ?? null,
     entregadoEn: plain.entregadoEn ?? null,
@@ -848,7 +850,56 @@ class DomiciliosService {
   /**
    * Asigna o reasigna un repartidor activo a un pedido antes de ser entregado/cerrado.
    */
-  static async asignarRepartidor(user, pedidoId, repartidorId, clientMeta) {
+  static async listarDisponiblesMotorista(user, query) {
+    if (user.rolCodigo !== 'MOTORISTA') throw new ForbiddenError('Vista exclusiva del Motorista');
+    const { page, limit, skip } = parsePagination(query.page, query.limit, 20, 50);
+    const { rows, count } = await PedidoDomicilio.findAndCountAll({
+      where: { sucursalId: user.sucursalId, tipoEntrega: 'DELIVERY', estado: 'LISTO', repartidorId: null },
+      attributes: ['id', 'numeroPedido', 'total', 'createdAt'],
+      include: [{ model: ZonaEntrega, as: 'zonaEntrega', attributes: ['nombre'] }],
+      order: [['createdAt', 'DESC'], ['id', 'DESC']],
+      offset: skip,
+      limit,
+    });
+    return {
+      items: rows.map((p) => ({
+        id: p.id, numeroPedido: p.numeroPedido, total: Number(p.total),
+        zonaNombre: p.zonaEntrega?.nombre ?? '', createdAt: p.createdAt,
+      })),
+      meta: buildPaginationMeta(count, page, limit),
+    };
+  }
+
+  static async tomarPedido(user, pedidoId, clientMeta) {
+    if (user.rolCodigo !== 'MOTORISTA') throw new ForbiddenError('Solo el Motorista puede tomar pedidos disponibles');
+    return this.asignarRepartidor(user, pedidoId, user.id, clientMeta, { soloDisponible: true });
+  }
+
+  static async confirmarCobroMotorista(user, pedidoId, clientMeta) {
+    if (user.rolCodigo !== 'MOTORISTA') throw new ForbiddenError('Solo el Motorista asignado puede confirmar el cobro');
+    return withTransaction(async (tx) => {
+      const pedido = await PedidoDomicilio.findOne({
+        where: { id: pedidoId, sucursalId: user.sucursalId, repartidorId: user.id },
+        lock: tx.LOCK.UPDATE, transaction: tx,
+      });
+      if (!pedido) throw new NotFoundError('Pedido asignado no encontrado');
+      if (pedido.confirmadoMotoristaEn) return;
+      if (!pedido.requiereConfirmacionMotorista || !esPendienteDeLiquidar(pedido.get({ plain: true }))) {
+        throw new ConflictError('Solo puedes confirmar cobros pendientes de pedidos entregados');
+      }
+      const confirmadoMotoristaEn = new Date();
+      await pedido.update({ confirmadoMotoristaEn }, { transaction: tx });
+      await AuditService.registrarEvento({ user, clientMeta }, {
+        accion: ACCIONES_AUDITORIA.PEDIDO_DOMICILIO_COBRO_CONFIRMADO,
+        entidad: 'PedidoDomicilio', entidadId: pedido.id,
+        valorNuevo: { numeroPedido: pedido.numeroPedido, confirmadoMotoristaEn },
+        motivo: 'El motorista confirma la entrega del cobro a caja',
+        impactoFinanciero: 0,
+      }, tx);
+    });
+  }
+
+  static async asignarRepartidor(user, pedidoId, repartidorId, clientMeta, { soloDisponible = false } = {}) {
     return withTransaction(async (tx) => {
       const pedido = await PedidoDomicilio.findOne({
         where: { id: pedidoId, sucursalId: user.sucursalId },
@@ -861,6 +912,11 @@ class DomiciliosService {
 
       if (pedido.tipoEntrega === 'LLEVAR') {
         throw new BadRequestError('Los pedidos Para llevar se recogen en sucursal y no requieren repartidor');
+      }
+
+      if (soloDisponible && (pedido.estado !== EstadoPedidoDomicilio.LISTO ||
+        (pedido.repartidorId && pedido.repartidorId !== repartidorId))) {
+        throw new ConflictError('El pedido ya no está disponible');
       }
 
       if (!ESTADOS_ASIGNABLES_DOMICILIO.includes(pedido.estado)) {
@@ -882,6 +938,8 @@ class DomiciliosService {
       await pedido.update(
         {
           repartidorId: repartidor.id,
+          requiereConfirmacionMotorista: repartidor.rol.codigo === 'MOTORISTA' &&
+            pedido.modalidadPago === ModalidadPagoDomicilio.CONTRA_ENTREGA,
           asignadoEn: new Date(),
         },
         { transaction: tx },
@@ -999,6 +1057,7 @@ class DomiciliosService {
 
       // Asignación opcional de repartidor al marcar salida (EN_RUTA); no es obligatoria para despachar
       let repartidorFinalId = pedido.repartidorId;
+      let requiereConfirmacionMotorista = pedido.requiereConfirmacionMotorista;
       if (
         estadoNuevo === EstadoPedidoDomicilio.EN_RUTA
         && !repartidorFinalId
@@ -1014,6 +1073,8 @@ class DomiciliosService {
           throw new BadRequestError('El repartidor indicado no es válido o está inactivo');
         }
         repartidorFinalId = repartidor.id;
+        requiereConfirmacionMotorista = repartidor.rol.codigo === 'MOTORISTA' &&
+          pedido.modalidadPago === ModalidadPagoDomicilio.CONTRA_ENTREGA;
       }
 
       if ((esCancelado || esFallido) && (!motivo || motivo.length < 5)) {
@@ -1033,7 +1094,7 @@ class DomiciliosService {
       const camposUpdate = {
         estado: estadoNuevo,
         ...(repartidorFinalId !== pedido.repartidorId
-          ? { repartidorId: repartidorFinalId, asignadoEn: ahora }
+          ? { repartidorId: repartidorFinalId, asignadoEn: ahora, requiereConfirmacionMotorista }
           : {}),
         ...(estadoNuevo === EstadoPedidoDomicilio.EN_RUTA ? { despachadoEn: ahora } : {}),
         ...(estadoNuevo === EstadoPedidoDomicilio.ENTREGADO ? { entregadoEn: ahora } : {}),
@@ -1299,6 +1360,9 @@ class DomiciliosService {
           throw new ConflictError(
             `El pedido ${pedido.numeroPedido} debe estar en estado ENTREGADO para liquidarse (estado actual: ${pedido.estado})`,
           );
+        }
+        if (pedido.requiereConfirmacionMotorista && !pedido.confirmadoMotoristaEn) {
+          throw new ConflictError('El motorista debe confirmar que entregó el cobro antes de liquidar en caja');
         }
 
         const [detalles, comandaExistente] = await Promise.all([

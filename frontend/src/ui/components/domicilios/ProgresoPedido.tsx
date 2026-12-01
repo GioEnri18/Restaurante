@@ -10,20 +10,25 @@ const ETAPAS = [
   { estado: 'LIQUIDADO', nombre: 'Liquidado', color: 'border-violet-300 bg-violet-50 text-violet-950', activo: 'bg-violet-700 text-white' },
 ] as const;
 
-export function ProgresoPedido({ pedido, soloEntrega }: { pedido: PedidoDomicilioModel; soloEntrega: boolean }) {
-  const estado = pedido.liquidadoEn ? 'LIQUIDADO' : pedido.estado;
+export function ProgresoPedido({ pedido, soloEntrega, esMotorista }: {
+  pedido: PedidoDomicilioModel; soloEntrega: boolean; esMotorista: boolean;
+}) {
+  const estado = pedido.liquidadoEn ? 'LIQUIDADO'
+    : esMotorista && (pedido.estado === 'NUEVO' || pedido.estado === 'EN_PREPARACION') ? 'LISTO' : pedido.estado;
   const actual = ETAPAS.findIndex((etapa) => etapa.estado === estado);
   return (
     <ol aria-label="Progreso del pedido" className="flex flex-wrap gap-1.5">
       {ETAPAS.map((etapa, indice) => {
-        if (soloEntrega && etapa.estado !== 'EN_RUTA' && etapa.estado !== 'ENTREGADO') return null;
+        if (esMotorista && (etapa.estado === 'NUEVO' || etapa.estado === 'EN_PREPARACION')) return null;
+        if (soloEntrega && !esMotorista && etapa.estado !== 'EN_RUTA' && etapa.estado !== 'ENTREGADO') return null;
         if (etapa.estado === 'EN_RUTA' && pedido.tipoEntrega === 'LLEVAR') return null;
         if (etapa.estado === 'LIQUIDADO' && pedido.modalidadPago !== 'CONTRA_ENTREGA' && !pedido.liquidadoEn) return null;
         return (
           <li key={etapa.estado} aria-current={indice === actual ? 'step' : undefined}
             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-bold ${indice === actual ? `border-transparent ring-2 ring-slate-800 ring-offset-1 ${etapa.activo}` : etapa.color}`}>
             {indice < actual && <Check className="h-3 w-3" aria-label="Completado" />}
-            {etapa.nombre}
+            {esMotorista && etapa.estado === 'LISTO' ? 'Recibido'
+              : esMotorista && etapa.estado === 'EN_RUTA' ? 'En camino' : etapa.nombre}
           </li>
         );
       })}

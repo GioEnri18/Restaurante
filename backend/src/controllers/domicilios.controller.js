@@ -142,6 +142,27 @@ class DomiciliosController {
     }
   }
 
+  static async listarDisponiblesMotorista(req, res, next) {
+    try {
+      const { items, meta } = await DomiciliosService.listarDisponiblesMotorista(req.user, req.query);
+      res.json({ ok: true, data: items, meta });
+    } catch (error) { next(error); }
+  }
+
+  static async tomarPedido(req, res, next) {
+    try {
+      const data = await DomiciliosService.tomarPedido(req.user, Number(req.params.id), req.clientMeta);
+      res.json({ ok: true, data });
+    } catch (error) { next(error); }
+  }
+
+  static async confirmarCobroMotorista(req, res, next) {
+    try {
+      await DomiciliosService.confirmarCobroMotorista(req.user, Number(req.params.id), req.clientMeta);
+      res.json({ ok: true });
+    } catch (error) { next(error); }
+  }
+
   static async obtenerPedido(req, res, next) {
     try {
       const data = await DomiciliosService.obtenerDetalle(req.user, Number(req.params.id));

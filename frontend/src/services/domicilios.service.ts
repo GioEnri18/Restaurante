@@ -260,6 +260,22 @@ export const domiciliosService = {
     };
   },
 
+  async listarDisponibles(page: number, signal: AbortSignal) {
+    const qs = buildQueryString({ page, limit: 20 });
+    const res = await httpClient.get<Array<Pick<PedidoDomicilioModel, 'id' | 'numeroPedido' | 'total' | 'zonaNombre' | 'createdAt'>>>(
+      `/domicilios/pedidos/disponibles${qs}`, { signal },
+    );
+    return { items: res.data ?? [], meta: res.meta ?? { page: 1, limit: 20, total: 0, totalPages: 1 } };
+  },
+
+  async tomarPedido(id: number): Promise<void> {
+    await httpClient.post(`/domicilios/pedidos/${id}/tomar`);
+  },
+
+  async confirmarCobroMotorista(id: number): Promise<void> {
+    await httpClient.post(`/domicilios/pedidos/${id}/confirmar-cobro`);
+  },
+
   async obtenerPedido(id: number, signal?: AbortSignal): Promise<PedidoDomicilioModel> {
     const res = await httpClient.get<unknown>(`/domicilios/pedidos/${id}`, { signal });
     return domiciliosAdapter.fromPedidoJson(res.data);

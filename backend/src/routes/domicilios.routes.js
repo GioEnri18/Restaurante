@@ -297,6 +297,24 @@ router.get(
   DomiciliosController.listarPedidos,
 );
 router.get(
+  '/pedidos/disponibles',
+  requirePermission('domicilios:ver_propios'),
+  validate(z.object(paginacionQuery), 'query'),
+  DomiciliosController.listarDisponiblesMotorista,
+);
+router.post(
+  '/pedidos/:id/tomar',
+  requirePermission('domicilios:ver_propios'),
+  validate(idParamsSchema, 'params'),
+  DomiciliosController.tomarPedido,
+);
+router.post(
+  '/pedidos/:id/confirmar-cobro',
+  requirePermission('domicilios:ver_propios'),
+  validate(idParamsSchema, 'params'),
+  DomiciliosController.confirmarCobroMotorista,
+);
+router.get(
   '/pedidos/:id',
   requirePermission('domicilios:ver', 'domicilios:ver_propios'),
   validate(idParamsSchema, 'params'),
