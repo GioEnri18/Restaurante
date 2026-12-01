@@ -461,10 +461,10 @@ class ReportesService {
                 COUNT(*) FILTER (WHERE estado = 'CANCELADO')::int AS "cancelados",
                 COUNT(*) FILTER (WHERE estado = 'FALLIDO')::int AS "fallidos",
                 COUNT(*) FILTER (WHERE estado IN ('NUEVO','EN_PREPARACION','LISTO','EN_RUTA'))::int AS "activos",
-                COUNT(*) FILTER (WHERE modalidad_pago = 'CONTRA_ENTREGA' AND estado = 'ENTREGADO' AND venta_id IS NULL)::int AS "pendientesLiquidar",
+                COUNT(*) FILTER (WHERE modalidad_pago = 'CONTRA_ENTREGA' AND estado = 'ENTREGADO' AND liquidado_en IS NULL)::int AS "pendientesLiquidar",
                 COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (entregado_en - created_at)) / 60.0) FILTER (WHERE estado = 'ENTREGADO' AND entregado_en IS NOT NULL)::numeric, 1), 0) AS "tiempoPromedioMin",
-                COALESCE(SUM(total) FILTER (WHERE venta_id IS NOT NULL AND estado <> 'CANCELADO' AND estado <> 'FALLIDO'), 0) AS "ingresosTotales",
-                COALESCE(SUM(costo_envio) FILTER (WHERE venta_id IS NOT NULL AND estado <> 'CANCELADO' AND estado <> 'FALLIDO'), 0) AS "ingresosEnvio",
+                COALESCE(SUM(total) FILTER (WHERE (modalidad_pago = 'PREPAGADO' AND venta_id IS NOT NULL OR liquidado_en IS NOT NULL) AND estado <> 'CANCELADO' AND estado <> 'FALLIDO'), 0) AS "ingresosTotales",
+                COALESCE(SUM(costo_envio) FILTER (WHERE (modalidad_pago = 'PREPAGADO' AND venta_id IS NOT NULL OR liquidado_en IS NOT NULL) AND estado <> 'CANCELADO' AND estado <> 'FALLIDO'), 0) AS "ingresosEnvio",
                 COALESCE(SUM(diferencia_liquidacion) FILTER (WHERE diferencia_liquidacion IS NOT NULL), 0) AS "diferenciaLiquidacionNeta"
               FROM pedidos_domicilio
               WHERE sucursal_id = :sucursalId
@@ -482,7 +482,7 @@ class ReportesService {
                 COUNT(*) FILTER (WHERE estado = 'ENTREGADO')::int AS "entregados",
                 COUNT(*) FILTER (WHERE estado = 'FALLIDO')::int AS "fallidos",
                 COUNT(*) FILTER (WHERE estado = 'CANCELADO')::int AS "cancelados",
-                COALESCE(SUM(costo_envio) FILTER (WHERE venta_id IS NOT NULL AND estado NOT IN ('CANCELADO','FALLIDO')), 0) AS "ingresosEnvio",
+                COALESCE(SUM(costo_envio) FILTER (WHERE (modalidad_pago = 'PREPAGADO' AND venta_id IS NOT NULL OR liquidado_en IS NOT NULL) AND estado NOT IN ('CANCELADO','FALLIDO')), 0) AS "ingresosEnvio",
                 COALESCE(SUM(total) FILTER (WHERE venta_id IS NOT NULL AND estado NOT IN ('CANCELADO','FALLIDO')), 0) AS "totalFacturado",
                 COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (entregado_en - created_at)) / 60.0) FILTER (WHERE estado = 'ENTREGADO' AND entregado_en IS NOT NULL)::numeric, 1), 0) AS "tiempoPromedioMin"
               FROM pedidos_domicilio
@@ -497,7 +497,7 @@ class ReportesService {
                 COUNT(*)::int AS "asignados",
                 COUNT(*) FILTER (WHERE p.estado = 'ENTREGADO')::int AS "entregados",
                 COUNT(*) FILTER (WHERE p.estado = 'FALLIDO')::int AS "fallidos",
-                COUNT(*) FILTER (WHERE p.modalidad_pago = 'CONTRA_ENTREGA' AND p.estado = 'ENTREGADO' AND p.venta_id IS NULL)::int AS "pendientesLiquidar",
+                COUNT(*) FILTER (WHERE p.modalidad_pago = 'CONTRA_ENTREGA' AND p.estado = 'ENTREGADO' AND p.liquidado_en IS NULL)::int AS "pendientesLiquidar",
                 COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (p.entregado_en - p.despachado_en)) / 60.0) FILTER (WHERE p.estado = 'ENTREGADO' AND p.entregado_en IS NOT NULL AND p.despachado_en IS NOT NULL)::numeric, 1), 0) AS "tiempoPromedioRutaMin",
                 COALESCE(SUM(p.diferencia_liquidacion) FILTER (WHERE p.diferencia_liquidacion IS NOT NULL), 0) AS "diferenciaAcumulada"
               FROM pedidos_domicilio p

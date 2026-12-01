@@ -15,6 +15,7 @@ const {
   EstadoComanda,
   EstadoFactura,
   EstadoPedidoDomicilio,
+  EstadoVenta,
   Factura,
   Ingrediente,
   Merma,
@@ -363,12 +364,26 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     const antesDeCocina = await api('GET', '/domicilios/pedidos/disponibles', repartidor1.jwt);
     assert.equal(antesDeCocina.status, 200);
     assert.equal(antesDeCocina.body.data.some((p) => p.id === pedido.id), false);
+    const repartidoresAdmin = await api('GET', '/domicilios/repartidores?limit=15', admin.jwt);
+    assert.equal(repartidoresAdmin.status, 200);
+    assert.ok(repartidoresAdmin.body.data.some((r) => r.id === repartidor1.actor.id));
+    assert.equal((await api('GET', '/domicilios/repartidores', cajero.jwt)).status, 403);
+    const sinTomarAdmin = await api('GET', '/domicilios/pedidos/disponibles?limit=15', admin.jwt);
+    assert.equal(sinTomarAdmin.body.data.find((p) => p.id === pedido.id)?.estado, EstadoPedidoDomicilio.NUEVO);
+    const cajaAntesFactura = await CajaService.obtenerCajaActual(sucursal.id, false);
 
     // 2. CHEF pasa NUEVO -> EN_PREPARACION -> LISTO y sincroniza comanda (LISTA)
     const rPrep = await api('PATCH', `/domicilios/pedidos/${pedido.id}/estado`, chef.jwt, {
       estadoNuevo: EstadoPedidoDomicilio.EN_PREPARACION,
     });
     assert.equal(rPrep.status, 200);
+    const facturaInicial = rPrep.body.data.ticket.factura;
+    assert.ok(facturaInicial.numeroCompleto);
+    assert.equal(rPrep.body.data.ticket.venta.estado, EstadoVenta.PENDIENTE_COBRO);
+    assert.equal(Number(rPrep.body.data.ticket.venta.montoRecibido), 0);
+    assert.equal(await CajaMovimiento.count({ where: { ventaId: facturaInicial.ventaId } }), 0);
+    assert.equal((await CajaService.obtenerCajaActual(sucursal.id, false)).montoEsperadoEfectivo, cajaAntesFactura.montoEsperadoEfectivo);
+    assert.equal(Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz), stockAntes - 8);
     const rListo = await api('PATCH', `/domicilios/pedidos/${pedido.id}/estado`, chef.jwt, {
       estadoNuevo: EstadoPedidoDomicilio.LISTO,
     });
@@ -397,6 +412,10 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(rAsig.status, 200);
     const segundaToma = await api('POST', `/domicilios/pedidos/${pedido.id}/tomar`, repartidor2.jwt);
     assert.equal(segundaToma.status, 409);
+    const colaTrasToma = await api('GET', '/domicilios/pedidos/disponibles?limit=15', admin.jwt);
+    assert.ok(!colaTrasToma.body.data.some((p) => p.id === pedido.id));
+    const tomados = await api('GET', '/domicilios/pedidos?tomados=true', admin.jwt);
+    assert.equal(tomados.body.data.find((p) => p.id === pedido.id)?.repartidor.id, repartidor1.actor.id);
 
     const rep2Listado = await api('GET', '/domicilios/pedidos', repartidor2.jwt);
     assert.equal(rep2Listado.status, 200);
@@ -454,7 +473,9 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     const rLiq = await api('POST', rutaLiquidacion, cajero.jwt, liquidacion);
     assert.equal(rLiq.status, 200);
     assert.equal(rLiq.body.data.diferenciaLiquidacion, -10);
-    assert.ok(rLiq.body.data.pedido.ventaId);
+    assert.equal(rLiq.body.data.pedido.ventaId, facturaInicial.ventaId);
+    assert.equal(rLiq.body.data.pedido.venta.factura.numeroCompleto, facturaInicial.numeroCompleto);
+    assert.equal(rLiq.body.data.ticket, undefined);
 
     // Comanda original fue reutilizada (vinculada a ventaId sin crear otra)
     const comandaFinal = await Comanda.findByPk(comandaInicialId);
@@ -716,6 +737,34 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(rLiq.status, 200);
     assert.equal(rLiq.body.data.diferenciaLiquidacion, 0);
     assert.ok(rLiq.body.data.pedido.ventaId);
+  });
+
+  it('anula la factura de un pedido sin cobrar sin retirar dinero ni duplicar el consumo', async () => {
+    const cajaAntes = await CajaService.obtenerCajaActual(sucursal.id, false);
+    const stockAntes = Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz);
+    const { pedido } = await DomiciliosService.crearPedido(cajero.actor, {
+      idempotencyKey: crypto.randomUUID(),
+      zonaEntregaId: zonaActiva.id,
+      modalidadPago: ModalidadPagoDomicilio.CONTRA_ENTREGA,
+      metodoPago: MetodoPago.EFECTIVO,
+      cliente: { nombre: 'Pedido QA sin cobro', telefono: '55009907' },
+      direccionNueva: { direccion: 'Dirección de prueba en zona 10' },
+      items: [{ platilloId: platillo.id, cantidad: 1 }],
+    }, CLIENT_META);
+    const { ticket } = await DomiciliosService.actualizarEstado(
+      chef.actor, pedido.id, { estadoNuevo: EstadoPedidoDomicilio.EN_PREPARACION }, CLIENT_META,
+    );
+    const cancelado = await DomiciliosService.actualizarEstado(
+      cajero.actor, pedido.id, {
+        estadoNuevo: EstadoPedidoDomicilio.CANCELADO,
+        motivo: 'Cliente canceló después de entrar a cocina',
+      }, CLIENT_META,
+    );
+    assert.equal(cancelado.venta.factura.estado, EstadoFactura.ANULADA);
+    assert.equal(await CajaMovimiento.count({ where: { ventaId: ticket.venta.id } }), 0);
+    const cajaFinal = await CajaService.obtenerCajaActual(sucursal.id, false);
+    assert.equal(cajaFinal.montoEsperadoEfectivo, cajaAntes.montoEsperadoEfectivo);
+    assert.equal(Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz), stockAntes - 8);
   });
 
   it('soporta polling incremental ?desde=, reportes de domicilios y cierre de caja exacto tras liquidar', async () => {

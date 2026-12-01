@@ -30,12 +30,12 @@ async function obtenerResumenDomiciliosCaja(sucursalId, transaction) {
            COUNT(*) FILTER (
              WHERE "modalidad_pago" = 'CONTRA_ENTREGA'
                AND "estado" = 'ENTREGADO'
-               AND "venta_id" IS NULL
+               AND "liquidado_en" IS NULL
            )::int AS "cantidad",
            COALESCE(SUM("total") FILTER (
              WHERE "modalidad_pago" = 'CONTRA_ENTREGA'
                AND "estado" = 'ENTREGADO'
-               AND "venta_id" IS NULL
+               AND "liquidado_en" IS NULL
            ), 0) AS "montoTotal",
            COUNT(*) FILTER (WHERE "estado" = 'EN_RUTA')::int AS "enRutaCantidad"
          FROM "pedidos_domicilio"

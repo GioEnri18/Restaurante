@@ -45,6 +45,7 @@ import { TableSkeleton } from '../components/common/TableSkeleton';
 import { ClientesWebPanel } from '../components/domicilios/ClientesWebPanel';
 import { DOMICILIOS_UPDATED_EVENT } from '../components/domicilios/DomiciliosBell';
 import { LiquidarPedidoModal } from '../components/domicilios/LiquidarPedidoModal';
+import { MotoristasPanel } from '../components/domicilios/MotoristasPanel';
 import { ProgresoPedido } from '../components/domicilios/ProgresoPedido';
 import { ZonasEntregaPanel } from '../components/domicilios/ZonasEntregaPanel';
 import { PrintTicketsModal } from '../components/print/PrintTicketsModal';
@@ -94,6 +95,7 @@ export const DomiciliosPage: React.FC = () => {
   const canConfigurar = can('domicilios:configurar');
   const canAnularFacturaDirecto = can('facturas:anular');
   const rolCodigo = usuario?.rol.codigo ?? '';
+  const puedeVerMotoristas = rolCodigo === 'ADMIN' && canVerTodos;
   const esRepartidor = rolCodigo === 'REPARTIDOR';
   const verEntregados = esRepartidor && searchParams.get('vista') === 'entregados';
   const verDisponibles = esRepartidor && !verEntregados;
@@ -101,12 +103,9 @@ export const DomiciliosPage: React.FC = () => {
   const [disponiblesMeta, setDisponiblesMeta] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [disponibles, setDisponibles] = useState<Awaited<ReturnType<typeof domiciliosService.listarDisponibles>>['items']>([]);
 
-  const [tab, setTab] = useState<'pedidos' | 'zonas' | 'clientes'>(() => {
-    const tabParam = searchParams.get('tab');
-    if (canConfigurar && tabParam === 'zonas') return 'zonas';
-    if (canConfigurar && tabParam === 'clientes') return 'clientes';
-    return 'pedidos';
-  });
+  const tabParam = searchParams.get('tab');
+  const tab = (puedeVerMotoristas && tabParam === 'motoristas') ||
+    (canConfigurar && (tabParam === 'zonas' || tabParam === 'clientes')) ? tabParam : 'pedidos';
   const [estadoFiltro, setEstadoFiltro] = useState<EstadoPedidoDomicilio | ''>('');
   const [modalidadFiltro, setModalidadFiltro] = useState<ModalidadPagoDomicilio | ''>('');
   const [tipoEntregaFiltro, setTipoEntregaFiltro] = useState<TipoEntregaPedido | ''>('');
@@ -138,7 +137,7 @@ export const DomiciliosPage: React.FC = () => {
   const [supPass, setSupPass] = useState('');
   const [ticketImprimir, setTicketImprimir] = useState<{
     ticket: TicketImprimibleModel;
-    documento: 'recepcion' | 'cocina' | 'entrega' | 'factura';
+    documento: 'recepcion' | 'recepcion-facturada' | 'cocina' | 'entrega' | 'factura';
     automatico: boolean;
   } | null>(null);
 
@@ -274,7 +273,9 @@ export const DomiciliosPage: React.FC = () => {
     try {
       const act = await domiciliosService.actualizarEstado(pedido.id, { estadoNuevo });
       if (estadoNuevo === 'EN_PREPARACION' && act.comanda) {
-        imprimirPedido(act, act.tipoEntrega === 'DELIVERY' ? 'recepcion' : 'cocina', true);
+        imprimirPedido(act, act.ticket ? 'recepcion-facturada' : act.tipoEntrega === 'DELIVERY' ? 'recepcion' : 'cocina', true, act.ticket);
+      } else if (estadoNuevo === 'EN_RUTA' && act.ticket) {
+        setTicketImprimir({ ticket: act.ticket, documento: 'factura', automatico: true });
       }
       setFeedback(`Pedido ${act.numeroPedido} actualizado a ${ETIQUETA_ESTADO[estadoNuevo]}.`);
       window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
@@ -344,7 +345,12 @@ export const DomiciliosPage: React.FC = () => {
     }
   };
 
-  const imprimirPedido = (pedido: PedidoDomicilioModel, documento: 'recepcion' | 'cocina' | 'entrega', automatico = false) => {
+  const imprimirPedido = (
+    pedido: PedidoDomicilioModel,
+    documento: 'recepcion' | 'recepcion-facturada' | 'cocina' | 'entrega',
+    automatico = false,
+    ticketVenta?: TicketImprimibleModel,
+  ) => {
     const sucursal = usuario?.sucursal
       ? {
           nombre: usuario.sucursal.nombre,
@@ -353,7 +359,7 @@ export const DomiciliosPage: React.FC = () => {
           telefono: usuario.sucursal.telefono,
         }
       : { nombre: env.APP_NAME, nit: 'CF', direccion: 'Guatemala', telefono: null };
-    const ticket = construirTicketEntregaDesdePedido(pedido, sucursal);
+    const ticket = construirTicketEntregaDesdePedido(pedido, sucursal, ticketVenta);
     setTicketImprimir({ ticket, documento, automatico });
   };
 
@@ -407,44 +413,45 @@ export const DomiciliosPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {canConfigurar && !esVistaRepartidor && (
-            <div className="flex rounded-xl bg-slate-100 p-1">
+          {(canConfigurar || puedeVerMotoristas) && !esVistaRepartidor && (
+            <div className="flex flex-wrap rounded-xl bg-slate-100 p-1">
               <button
                 type="button"
-                onClick={() => {
-                  setTab('pedidos');
-                  setSearchParams({});
-                }}
+                onClick={() => setSearchParams({})}
                 className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
                   tab === 'pedidos' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                 }`}
               >
                 Tablero de pedidos
               </button>
-              <button
+              {canConfigurar && <button
                 type="button"
-                onClick={() => {
-                  setTab('zonas');
-                  setSearchParams({ tab: 'zonas' });
-                }}
+                onClick={() => setSearchParams({ tab: 'zonas' })}
                 className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
                   tab === 'zonas' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                 }`}
               >
                 Zonas de entrega
-              </button>
-              <button
+              </button>}
+              {canConfigurar && <button
                 type="button"
-                onClick={() => {
-                  setTab('clientes');
-                  setSearchParams({ tab: 'clientes' });
-                }}
+                onClick={() => setSearchParams({ tab: 'clientes' })}
                 className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
                   tab === 'clientes' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                 }`}
               >
                 Clientes web
-              </button>
+              </button>}
+              {puedeVerMotoristas && (
+                <button
+                  type="button"
+                  onClick={() => setSearchParams({ tab: 'motoristas' })}
+                  aria-pressed={tab === 'motoristas'}
+                  className="min-h-10 rounded-lg px-3.5 text-xs font-extrabold text-slate-600 aria-pressed:bg-white aria-pressed:text-slate-900 aria-pressed:shadow-sm"
+                >
+                  Motoristas
+                </button>
+              )}
             </div>
           )}
 
@@ -480,6 +487,8 @@ export const DomiciliosPage: React.FC = () => {
         <ZonasEntregaPanel onZonasActualizadas={() => void cargarCatalogos()} />
       ) : tab === 'clientes' && canConfigurar ? (
         <ClientesWebPanel />
+      ) : tab === 'motoristas' && puedeVerMotoristas ? (
+        <MotoristasPanel />
       ) : (
         <>
           {/* KPIs rápidos del tablero */}
@@ -759,7 +768,7 @@ export const DomiciliosPage: React.FC = () => {
                             {p.referencia ? ` (Ref: ${p.referencia})` : ''}
                           </span>
                         </p>
-                        {p.modalidadPago === 'CONTRA_ENTREGA' && !p.ventaId && (
+                        {p.modalidadPago === 'CONTRA_ENTREGA' && !p.liquidadoEn && (
                           <p className="mt-1 rounded-lg bg-amber-100 px-2 py-1 font-extrabold text-amber-950">
                             Cobrar al entregar: {formatCurrency(p.total)} ({p.metodoPagoEsperado})
                             {p.montoConQuePaga && p.montoConQuePaga > p.total
@@ -928,7 +937,7 @@ export const DomiciliosPage: React.FC = () => {
           setFeedback(
             `Pedido ${pedido.numeroPedido} liquidado correctamente.${diferenciaLiquidacion !== 0 ? ` Diferencia registrada: ${formatCurrency(diferenciaLiquidacion)}.` : ''}`,
           );
-          if (ticket) {
+          if (ticket && pedido.tipoEntrega === 'LLEVAR') {
             setTicketImprimir({ ticket, documento: 'factura', automatico: true });
           }
           await cargarPedidos({ incremental: false });
@@ -1092,9 +1101,10 @@ export const DomiciliosPage: React.FC = () => {
 
       <PrintTicketsModal
         ticket={ticketImprimir?.ticket ?? null}
-        includeFactura={ticketImprimir?.documento === 'factura'}
-        includeComanda={ticketImprimir?.documento === 'recepcion' || ticketImprimir?.documento === 'cocina'}
-        includeEntrega={ticketImprimir?.documento === 'recepcion' || ticketImprimir?.documento === 'entrega'}
+        includeFactura={ticketImprimir?.documento === 'factura' || ticketImprimir?.documento === 'recepcion-facturada'}
+        includeComanda={['recepcion', 'recepcion-facturada', 'cocina'].includes(ticketImprimir?.documento ?? '')}
+        includeComandaMostrador={ticketImprimir?.documento !== 'recepcion-facturada'}
+        includeEntrega={['recepcion', 'recepcion-facturada', 'entrega'].includes(ticketImprimir?.documento ?? '')}
         reimpresionComanda={!ticketImprimir?.automatico}
         autoPrint={ticketImprimir?.automatico}
         onClose={() => setTicketImprimir(null)}

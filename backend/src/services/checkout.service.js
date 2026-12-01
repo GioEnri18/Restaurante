@@ -163,6 +163,7 @@ class CheckoutService {
     const direccionEntrega = opciones.direccionEntrega ?? null;
     const referenciaEntrega = opciones.referenciaEntrega ?? null;
     const permitirEfectivoMenorEnLiquidacion = Boolean(opciones.permitirEfectivoMenorEnLiquidacion);
+    const pendienteCobro = Boolean(opciones.pendienteCobro);
 
     // 1. Validar que exista caja abierta en la sucursal
     // Bloqueo de la sesión de caja (mismo FOR UPDATE que cerrarCaja): si el cierre se está
@@ -399,7 +400,9 @@ class CheckoutService {
     if ((total === 0) !== (input.metodoPago === MetodoPago.SIN_COBRO)) {
       throw new BadRequestError('El método sin cobro corresponde únicamente a pedidos completos de cortesía');
     }
-    if (input.metodoPago === MetodoPago.EFECTIVO) {
+    if (pendienteCobro) {
+      montoRecibido = 0;
+    } else if (input.metodoPago === MetodoPago.EFECTIVO) {
       montoRecibido = round2(input.montoRecibido ?? total);
       if (!permitirEfectivoMenorEnLiquidacion && montoRecibido < total) {
         throw new BadRequestError(
@@ -452,7 +455,7 @@ class CheckoutService {
         usuarioId: user.id,
         mesaId: input.tipoServicio === TipoServicio.MESA ? input.mesaId ?? null : null,
         tipoServicio: input.tipoServicio,
-        estado: EstadoVenta.COMPLETADA,
+        estado: pendienteCobro ? EstadoVenta.PENDIENTE_COBRO : EstadoVenta.COMPLETADA,
         subtotalSinIva,
         ivaMonto,
         total,
@@ -529,7 +532,7 @@ class CheckoutService {
     const detalleVuelto = cambio > 0
       ? ` · Recibido Q${montoRecibido.toFixed(2)}, vuelto Q${cambio.toFixed(2)}`
       : '';
-    if (total > 0) await CajaMovimiento.create(
+    if (!pendienteCobro && total > 0) await CajaMovimiento.create(
       {
         sucursalId: user.sucursalId,
         cajaSesionId: cajaAbierta.id,
@@ -543,9 +546,9 @@ class CheckoutService {
       { transaction: tx },
     );
 
-    if (input.metodoPago === MetodoPago.EFECTIVO) {
+    if (!pendienteCobro && input.metodoPago === MetodoPago.EFECTIVO) {
       await cajaAbierta.increment('totalVentasEfectivo', { by: montoNetoCaja, transaction: tx });
-    } else if (input.metodoPago === MetodoPago.TARJETA) {
+    } else if (!pendienteCobro && input.metodoPago === MetodoPago.TARJETA) {
       await cajaAbierta.increment('totalVentasTarjeta', { by: total, transaction: tx });
     }
 
@@ -645,7 +648,7 @@ class CheckoutService {
           lineasCostoPendiente: detallesData.filter((d) => d.costoPendiente).length,
           lineasConsumoPendiente: detallesData.filter((d) => d.consumoPendiente).length,
         },
-        impactoFinanciero: total,
+        impactoFinanciero: pendienteCobro ? 0 : total,
       },
       tx,
     );

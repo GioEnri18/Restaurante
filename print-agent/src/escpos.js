@@ -282,11 +282,11 @@ function generarEscPosFactura(ticket, opciones = {}) {
   chunks.push(separador(columnas, '-'));
 
   // Pago
-  const metodo = ticket.venta?.metodoPago === 'SIN_COBRO'
+  const metodo = ticket.venta?.pendienteCobro ? 'Pendiente de pago' : ticket.venta?.metodoPago === 'SIN_COBRO'
     ? 'Cortesía · sin cobro'
     : ticket.venta?.metodoPago || 'EFECTIVO';
   chunks.push(linea(`Pago: ${metodo}`));
-  if (ticket.venta?.metodoPago === 'EFECTIVO') {
+  if (!ticket.venta?.pendienteCobro && ticket.venta?.metodoPago === 'EFECTIVO') {
     chunks.push(linea(`Recibido: ${formatearMoneda(ticket.venta.montoRecibido)}`));
     chunks.push(linea(`Cambio: ${formatearMoneda(ticket.venta.cambio)}`));
   }

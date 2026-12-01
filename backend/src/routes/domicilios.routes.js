@@ -4,7 +4,7 @@ const { CODIGOS_MOTIVO_AUDITORIA } = require('../config/constants');
 const { env } = require('../config/env');
 const { DomiciliosController } = require('../controllers/domicilios.controller');
 const { authenticate } = require('../middlewares/authenticate');
-const { requirePermission } = require('../middlewares/authorize');
+const { requirePermission, requireAdmin } = require('../middlewares/authorize');
 const { requireFeature } = require('../middlewares/featureFlag');
 const { crearRateLimiter, obtenerIpCliente } = require('../middlewares/rateLimiter');
 const { validate } = require('../middlewares/validate');
@@ -119,6 +119,7 @@ const listarPedidosQuerySchema = z
     repartidorId: enteroPositivoStr.optional(),
     soloActivos: z.enum(['true', 'false']).optional(),
     pendientesLiquidar: z.enum(['true', 'false']).optional(),
+    tomados: z.enum(['true', 'false']).optional(),
     desde: z
       .string()
       .trim()
@@ -281,6 +282,13 @@ router.patch(
 
 // --- Repartidores y pedidos ---
 router.get(
+  '/repartidores',
+  requireAdmin,
+  requirePermission('domicilios:ver'),
+  validate(z.object(paginacionQuery), 'query'),
+  DomiciliosController.listarRepartidores,
+);
+router.get(
   '/pedidos',
   requirePermission('domicilios:ver', 'domicilios:ver_propios'),
   validate(listarPedidosQuerySchema, 'query'),
@@ -288,7 +296,7 @@ router.get(
 );
 router.get(
   '/pedidos/disponibles',
-  requirePermission('domicilios:ver_propios'),
+  requirePermission('domicilios:ver_propios', 'domicilios:ver'),
   validate(z.object(paginacionQuery), 'query'),
   DomiciliosController.listarDisponiblesRepartidor,
 );

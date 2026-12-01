@@ -217,6 +217,7 @@ export interface TicketImprimibleModel {
     id: number;
     tipoServicio: TipoServicio;
     metodoPago: MetodoPago;
+    pendienteCobro?: boolean;
     costoEnvio?: number;
     montoRecibido: number;
     cambio: number;

@@ -234,6 +234,10 @@ class FacturasService {
         if (factura.estado === EstadoFactura.ANULADA) {
             throw new ConflictError(`La factura ${factura.numeroCompleto} ya se encuentra anulada`);
         }
+        const pagoPendiente = factura.venta.estado === EstadoVenta.PENDIENTE_COBRO;
+        if (pagoPendiente && !opciones.desdePedidoDomicilio) {
+            throw new ConflictError('Cancela el pedido desde Domicilios para anular esta factura pendiente de cobro');
+        }
         const motivo = input.motivo.trim();
         const codigoMotivo = normalizarCodigoMotivo(
             input.codigoMotivo,
@@ -267,26 +271,27 @@ class FacturasService {
             });
             mesaLiberada = mesasCount > 0;
         }
-        // 3. Registrar egreso por anulación SIEMPRE en la caja abierta actual con referencia a la sesión original
+        // 3. Registrar el reintegro en la caja actual cuando hubo un cobro.
         const totalAnulado = round2(Number(factura.total));
+        const montoReintegro = pagoPendiente ? 0 : totalAnulado;
         const referenciaSesion = factura.venta.cajaSesionId === cajaAbierta.id
             ? `caja actual #${cajaAbierta.id}`
             : `venta original en caja #${factura.venta.cajaSesionId}`;
-        const movimientoEgreso = totalAnulado > 0 ? await CajaMovimiento.create({
+        const movimientoEgreso = montoReintegro > 0 ? await CajaMovimiento.create({
             sucursalId: user.sucursalId,
             cajaSesionId: cajaAbierta.id,
             usuarioId: user.id,
             ventaId: factura.ventaId,
             tipo: TipoMovimientoCaja.EGRESO_ANULACION,
             metodoPago: factura.venta.metodoPago,
-            monto: totalAnulado,
+            monto: montoReintegro,
             descripcion: `Anulación factura ${factura.numeroCompleto} (${referenciaSesion}): ${motivo}`,
         }, { transaction: tx }) : null;
-        if (factura.venta.metodoPago === MetodoPago.TARJETA) {
-            await cajaAbierta.increment({ totalEgresos: totalAnulado, totalEgresosTarjeta: totalAnulado }, { transaction: tx });
+        if (montoReintegro > 0 && factura.venta.metodoPago === MetodoPago.TARJETA) {
+            await cajaAbierta.increment({ totalEgresos: montoReintegro, totalEgresosTarjeta: montoReintegro }, { transaction: tx });
         }
-        else if (totalAnulado > 0) {
-            await cajaAbierta.increment('totalEgresos', { by: totalAnulado, transaction: tx });
+        else if (montoReintegro > 0) {
+            await cajaAbierta.increment('totalEgresos', { by: montoReintegro, transaction: tx });
         }
         // 4. Opcional: reintegrar ingredientes al inventario con bloqueo FOR UPDATE ordenado por ID
         let ingredientesReintegrados = 0;
@@ -367,7 +372,7 @@ class FacturasService {
                 estado: EstadoFactura.ANULADA,
                 total: totalAnulado,
                 motivoAnulacion: motivo,
-                cajaEgresoId: cajaAbierta.id,
+                cajaEgresoId: movimientoEgreso ? cajaAbierta.id : null,
                 cajaMovimientoId: movimientoEgreso?.id ?? null,
                 reintegrarInventario: input.reintegrarInventario,
                 ingredientesReintegrados,
@@ -375,7 +380,7 @@ class FacturasService {
             },
             codigoMotivo,
             motivo,
-            impactoFinanciero: round2(-totalAnulado),
+            impactoFinanciero: round2(-montoReintegro),
             repeticionesEnTurno,
         }, tx);
         return {

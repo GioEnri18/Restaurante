@@ -21,6 +21,7 @@ interface PrintTicketsModalProps {
   ticket: TicketImprimibleModel | null;
   includeFactura?: boolean;
   includeComanda?: boolean;
+  includeComandaMostrador?: boolean;
   includeEntrega?: boolean;
   autoPrint?: boolean;
   reimpresionComanda?: boolean;
@@ -151,8 +152,8 @@ function renderFacturaContenido(ticket: TicketImprimibleModel) {
       </div>
 
       <div className="pt-2 text-xs">
-        <p>Pago: {ticket.venta.metodoPago === 'SIN_COBRO' ? 'Cortesía · sin cobro' : ticket.venta.metodoPago}</p>
-        {ticket.venta.metodoPago === 'EFECTIVO' && (
+        <p>Pago: {ticket.venta.pendienteCobro ? 'Pendiente de pago' : ticket.venta.metodoPago === 'SIN_COBRO' ? 'Cortesía · sin cobro' : ticket.venta.metodoPago}</p>
+        {!ticket.venta.pendienteCobro && ticket.venta.metodoPago === 'EFECTIVO' && (
           <>
             <p>Recibido: {formatCurrency(ticket.venta.montoRecibido)}</p>
             <p>Cambio: {formatCurrency(ticket.venta.cambio)}</p>
@@ -348,6 +349,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   ticket,
   includeFactura = true,
   includeComanda = true,
+  includeComandaMostrador = true,
   includeEntrega = true,
   autoPrint = false,
   reimpresionComanda,
@@ -413,7 +415,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   const mostrarEntrega = Boolean(ticket?.entrega && includeEntrega);
   // Comanda de mostrador acompaña tanto a la venta con factura como a pedidos a domicilio/entrega
   const mostrarComandaMostrador = Boolean(
-    ticket?.comanda && includeComanda && (includeFactura || mostrarEntrega),
+    ticket?.comanda && includeComanda && includeComandaMostrador && (includeFactura || mostrarEntrega),
   );
   const soloComandaCocina = mostrarComandaCocina && !includeFactura && !mostrarEntrega;
   const esReimpresionComanda = reimpresionComanda ?? soloComandaCocina;
@@ -470,6 +472,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
       try {
         const debeAbrirGaveta =
           includeFactura &&
+          !ticket.venta.pendienteCobro &&
           (!configImpresoras.abrirGavetaSoloEfectivo || ticket.venta.metodoPago === 'EFECTIVO');
 
         // Si las 2 impresoras son distintas y existen ambas, enruta Cocina a su impresora y el resto a Caja con 1 solo clic

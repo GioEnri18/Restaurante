@@ -80,6 +80,7 @@ interface ListadoPedidosApiResponse {
 export function construirTicketEntregaDesdePedido(
   pedido: PedidoDomicilioModel,
   sucursal: { nombre: string; nit: string; direccion: string; telefono: string | null },
+  ticketVenta?: TicketImprimibleModel,
 ): TicketImprimibleModel {
   const entrega = {
     numeroPedido: pedido.numeroPedido,
@@ -96,6 +97,8 @@ export function construirTicketEntregaDesdePedido(
     montoConQuePaga: pedido.montoConQuePaga,
     observaciones: pedido.observaciones,
   };
+
+  if (ticketVenta) return { ...ticketVenta, entrega };
 
   return {
     sucursal,
@@ -153,6 +156,20 @@ export function construirTicketEntregaDesdePedido(
 }
 
 export const domiciliosService = {
+  async listarRepartidores(page: number, signal: AbortSignal) {
+    const qs = buildQueryString({ page, limit: 15 });
+    const res = await httpClient.get<Array<{ id: number; nombreCompleto: string; username: string; activo: boolean }>>(
+      `/domicilios/repartidores${qs}`, { signal },
+    ) as unknown as {
+      data?: Array<{ id: number; nombreCompleto: string; username: string; activo: boolean }>;
+      meta?: PaginationMeta;
+    };
+    return {
+      items: res.data ?? [],
+      meta: res.meta ?? { page: 1, limit: 15, total: 0, totalPages: 1 },
+    };
+  },
+
   async listarZonas(soloActivas = false, signal?: AbortSignal): Promise<ZonaEntregaModel[]> {
     const qs = buildQueryString({ soloActivas: soloActivas ? 'true' : undefined });
     const res = await httpClient.get<unknown[]>(`/domicilios/zonas${qs}`, { signal });
@@ -217,6 +234,7 @@ export const domiciliosService = {
       repartidorId?: number | '';
       soloActivos?: boolean;
       pendientesLiquidar?: boolean;
+      tomados?: boolean;
       fechaDesde?: string;
       fechaHasta?: string;
       desde?: string;
@@ -239,6 +257,7 @@ export const domiciliosService = {
       repartidorId: filtros.repartidorId || undefined,
       soloActivos: filtros.soloActivos !== undefined ? String(filtros.soloActivos) : undefined,
       pendientesLiquidar: filtros.pendientesLiquidar ? 'true' : undefined,
+      tomados: filtros.tomados ? 'true' : undefined,
       fechaDesde: filtros.fechaDesde || undefined,
       fechaHasta: filtros.fechaHasta || undefined,
       desde: filtros.desde || undefined,
@@ -255,12 +274,12 @@ export const domiciliosService = {
     };
   },
 
-  async listarDisponibles(page: number, signal: AbortSignal) {
-    const qs = buildQueryString({ page, limit: 20 });
-    const res = await httpClient.get<Array<Pick<PedidoDomicilioModel, 'id' | 'numeroPedido' | 'total' | 'zonaNombre' | 'createdAt'>>>(
+  async listarDisponibles(page: number, signal: AbortSignal, limit = 20) {
+    const qs = buildQueryString({ page, limit });
+    const res = await httpClient.get<Array<Pick<PedidoDomicilioModel, 'id' | 'numeroPedido' | 'total' | 'zonaNombre' | 'createdAt' | 'estado'>>>(
       `/domicilios/pedidos/disponibles${qs}`, { signal },
     );
-    return { items: res.data ?? [], meta: res.meta ?? { page: 1, limit: 20, total: 0, totalPages: 1 } };
+    return { items: res.data ?? [], meta: res.meta ?? { page: 1, limit, total: 0, totalPages: 1 } };
   },
 
   async tomarPedido(id: number): Promise<void> {
@@ -298,9 +317,12 @@ export const domiciliosService = {
       motivo?: string;
       autorizacionSupervisor?: { identifier: string; password: string };
     },
-  ): Promise<PedidoDomicilioModel> {
-    const res = await httpClient.patch<unknown>(`/domicilios/pedidos/${pedidoId}/estado`, payload);
-    return domiciliosAdapter.fromPedidoJson(res.data);
+  ): Promise<PedidoDomicilioModel & { ticket?: TicketImprimibleModel }> {
+    const res = await httpClient.patch<Record<string, unknown>>(`/domicilios/pedidos/${pedidoId}/estado`, payload);
+    return {
+      ...domiciliosAdapter.fromPedidoJson(res.data),
+      ticket: res.data?.ticket ? ventasAdapter.fromConfirmarVentaJson(res.data.ticket) : undefined,
+    };
   },
 
   async liquidarPedido(

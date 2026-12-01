@@ -12,6 +12,7 @@ const {
   EstadoComanda,
   EstadoFactura,
   EstadoPedidoDomicilio,
+  EstadoVenta,
   Factura,
   Ingrediente,
   MenuEspecial,
@@ -23,6 +24,7 @@ const {
   PedidoDomicilioHistorial,
   Platillo,
   RecetaIngrediente,
+  Rol,
   TipoMovimientoCaja,
   TipoServicio,
   Usuario,
@@ -105,6 +107,73 @@ function requiereConfirmacionRepartidor(pedido) {
   // Los pedidos históricos despachados sin repartidor mantienen el cierre en Caja.
   return Boolean(pedido.repartidorId) && pedido.tipoEntrega === 'DELIVERY'
     && pedido.modalidadPago === ModalidadPagoDomicilio.CONTRA_ENTREGA;
+}
+
+async function facturarPedido(tx, user, pedido, comandaExistente, pago, clientMeta, opciones) {
+  const esParaLlevar = pedido.tipoEntrega === 'LLEVAR';
+  const detalles = await PedidoDomicilioDetalle.findAll({
+    where: { pedidoDomicilioId: pedido.id },
+    order: [['id', 'ASC']],
+    transaction: tx,
+  });
+  return CheckoutService.ejecutarVentaEnTransaccion(tx, user, {
+    ...pago,
+    tipoServicio: esParaLlevar ? TipoServicio.LLEVAR : TipoServicio.DELIVERY,
+    clienteNit: pedido.clienteNitSnapshot || 'CF',
+    clienteNombre: pedido.clienteNombreSnapshot,
+    clienteDireccion: esParaLlevar ? 'Recoger en sucursal' : pedido.direccionSnapshot,
+    nombreTurno: `${pedido.numeroPedido} · ${pedido.clienteNombreSnapshot}`.slice(0, 80),
+    items: detalles.map((d) => ({
+      platilloId: d.platilloId,
+      cantidad: Number(d.cantidad),
+      cantidadCortesia: Number(d.cantidadCortesia ?? 0),
+      precioUnitarioSnapshot: Number(d.precioUnitario),
+      notas: d.notas,
+    })),
+  }, clientMeta, {
+    ...opciones,
+    costoEnvio: esParaLlevar ? 0 : Number(pedido.costoEnvio),
+    pedidoDomicilioId: pedido.id,
+    comandaExistente,
+    zonaEntregaNombre: esParaLlevar ? null : pedido.zonaNombreSnapshot,
+    direccionEntrega: esParaLlevar ? null : pedido.direccionSnapshot,
+    referenciaEntrega: esParaLlevar ? null : pedido.referenciaSnapshot,
+  });
+}
+
+async function cobrarFacturaPendiente(tx, user, pedido, metodoPago, montoRecibido, referenciaPago) {
+  const cajaAbierta = await CajaSesion.findOne({
+    where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
+    lock: tx.LOCK.UPDATE,
+    transaction: tx,
+  });
+  if (!cajaAbierta) throw new BadRequestError('Abre una sesión de caja antes de liquidar el pedido.');
+  const venta = await Venta.findOne({
+    where: { id: pedido.ventaId, sucursalId: user.sucursalId, estado: EstadoVenta.PENDIENTE_COBRO },
+    transaction: tx,
+  });
+  if (!venta) throw new ConflictError('La factura del pedido ya no está pendiente de cobro');
+  const factura = await Factura.findOne({
+    where: { ventaId: venta.id, sucursalId: user.sucursalId, estado: EstadoFactura.EMITIDA },
+    transaction: tx,
+  });
+  if (!factura) throw new ConflictError('El pedido no tiene una factura vigente para cobrar');
+  await venta.update({
+    cajaSesionId: cajaAbierta.id, usuarioId: user.id, estado: EstadoVenta.COMPLETADA, metodoPago,
+    montoRecibido, referenciaPago,
+  }, { transaction: tx });
+  const total = round2(Number(venta.total));
+  if (total > 0) {
+    await CajaMovimiento.create({
+      sucursalId: user.sucursalId, cajaSesionId: cajaAbierta.id, usuarioId: user.id,
+      ventaId: venta.id, tipo: TipoMovimientoCaja.INGRESO_VENTA, metodoPago, monto: total,
+      descripcion: `Cobro factura ${factura.numeroCompleto} (${pedido.numeroPedido})`,
+    }, { transaction: tx });
+    await cajaAbierta.increment(metodoPago === MetodoPago.EFECTIVO ? 'totalVentasEfectivo' : 'totalVentasTarjeta', {
+      by: total, transaction: tx,
+    });
+  }
+  return { cajaAbierta, venta, factura };
 }
 
 function formatearPedido(pedido, user, incluirHistorial = false) {
@@ -391,6 +460,19 @@ async function cotizarPlatillosYValidarStockLectura(tx, sucursalId, items) {
  * - Integraciones con apps de terceros: crear adaptador que invoque `DomiciliosService.crearPedido`
  */
 class DomiciliosService {
+  static async listarRepartidores(sucursalId, query) {
+    const { page, limit, skip } = parsePagination(query.page, query.limit, 15, 50);
+    const { rows, count } = await Usuario.findAndCountAll({
+      where: { sucursalId },
+      include: [{ model: Rol, as: 'rol', attributes: [], where: { codigo: 'REPARTIDOR' } }],
+      attributes: ['id', 'nombreCompleto', 'username', 'activo'],
+      order: [['activo', 'DESC'], ['nombreCompleto', 'ASC'], ['id', 'ASC']],
+      offset: skip,
+      limit,
+    });
+    return { items: rows, meta: buildPaginationMeta(count, page, limit) };
+  }
+
   static async listar(user, query = {}) {
     const { sucursalId } = user;
     const { page, limit, skip } = parsePagination(query.page, query.limit, 20, 50);
@@ -405,6 +487,8 @@ class DomiciliosService {
       where.repartidorId = user.id;
     } else if (query.repartidorId) {
       where.repartidorId = Number(query.repartidorId);
+    } else if (query.tomados === 'true') {
+      where.repartidorId = { [Op.not]: null };
     }
 
     if (query.estado) {
@@ -428,7 +512,7 @@ class DomiciliosService {
     if (query.pendientesLiquidar === 'true') {
       where.modalidadPago = ModalidadPagoDomicilio.CONTRA_ENTREGA;
       where.estado = EstadoPedidoDomicilio.ENTREGADO;
-      where.ventaId = { [Op.is]: null };
+      where.liquidadoEn = { [Op.is]: null };
     }
 
     if (query.fechaDesde || query.fechaHasta) {
@@ -467,7 +551,7 @@ class DomiciliosService {
            COUNT(*) FILTER (
              WHERE "modalidad_pago" = 'CONTRA_ENTREGA'
                AND "estado" = 'ENTREGADO'
-               AND "venta_id" IS NULL
+               AND "liquidado_en" IS NULL
            )::int AS "pendientes_liquidar"
          FROM "pedidos_domicilio"
          WHERE "sucursal_id" = :sucursalId
@@ -828,11 +912,17 @@ class DomiciliosService {
   }
 
   static async listarDisponiblesRepartidor(user, query) {
-    if (user.rolCodigo !== 'REPARTIDOR') throw new ForbiddenError('Vista exclusiva del Repartidor');
+    const esAdmin = user.rolCodigo === 'ADMIN' && user.permisos.includes('domicilios:ver');
+    if (user.rolCodigo !== 'REPARTIDOR' && !esAdmin) throw new ForbiddenError('Vista exclusiva de reparto');
     const { page, limit, skip } = parsePagination(query.page, query.limit, 20, 50);
     const { rows, count } = await PedidoDomicilio.findAndCountAll({
-      where: { sucursalId: user.sucursalId, tipoEntrega: 'DELIVERY', estado: 'LISTO', repartidorId: null },
-      attributes: ['id', 'numeroPedido', 'total', 'createdAt'],
+      where: {
+        sucursalId: user.sucursalId,
+        tipoEntrega: 'DELIVERY',
+        estado: esAdmin ? { [Op.in]: ['NUEVO', 'EN_PREPARACION', 'LISTO'] } : EstadoPedidoDomicilio.LISTO,
+        repartidorId: null,
+      },
+      attributes: ['id', 'numeroPedido', 'total', 'createdAt', 'estado'],
       include: [{ model: ZonaEntrega, as: 'zonaEntrega', attributes: ['nombre'] }],
       order: [['updatedAt', 'DESC'], ['id', 'DESC']],
       offset: skip,
@@ -841,7 +931,7 @@ class DomiciliosService {
     return {
       items: rows.map((p) => ({
         id: p.id, numeroPedido: p.numeroPedido, total: Number(p.total),
-        zonaNombre: p.zonaEntrega?.nombre ?? '', createdAt: p.createdAt,
+          zonaNombre: p.zonaEntrega?.nombre ?? '', createdAt: p.createdAt, estado: p.estado,
       })),
       meta: buildPaginationMeta(count, page, limit),
     };
@@ -1037,10 +1127,9 @@ class DomiciliosService {
         );
       }
 
-      // Flujo PREPAGADO en CANCELADO o FALLIDO: anular factura reintegrando inventario antes de generar merma
+      // Reintegrar lo descontado al facturar antes de contabilizar la merma del pedido.
       if (
         (esCancelado || esFallido)
-        && pedido.modalidadPago === ModalidadPagoDomicilio.PREPAGADO
         && pedido.venta?.factura?.estado === EstadoFactura.EMITIDA
       ) {
         await FacturasService.anularEnTransaccion(
@@ -1055,6 +1144,7 @@ class DomiciliosService {
           clientMeta,
           {
             correlacionId,
+            desdePedidoDomicilio: true,
             aprobadorId: aprobadorAnulacion && !aprobadorAnulacion.autoAutorizado
               ? aprobadorAnulacion.id
               : null,
@@ -1124,6 +1214,22 @@ class DomiciliosService {
           },
           { transaction: tx },
         );
+      }
+
+      let ticket;
+      if ([EstadoPedidoDomicilio.EN_PREPARACION, EstadoPedidoDomicilio.EN_RUTA].includes(estadoNuevo)
+          && pedido.tipoEntrega === 'DELIVERY'
+          && pedido.modalidadPago === ModalidadPagoDomicilio.CONTRA_ENTREGA && !pedido.ventaId) {
+        const comanda = await Comanda.findOne({
+          where: { pedidoDomicilioId: pedido.id, sucursalId: user.sucursalId },
+          transaction: tx,
+        });
+        const emitida = await facturarPedido(tx, user, pedido, comanda, {
+          metodoPago: Number(pedido.total) === 0 ? MetodoPago.SIN_COBRO : pedido.metodoPagoEsperado,
+          observaciones: `Factura pendiente de cobro · ${pedido.numeroPedido}`,
+        }, clientMeta, { correlacionId, pendienteCobro: true });
+        await pedido.update({ ventaId: emitida.venta.id }, { transaction: tx });
+        ticket = { venta: emitida.venta, factura: emitida.factura, comanda: emitida.comanda, sucursal: emitida.sucursal };
       }
 
       // Registrar en historial inmutable dentro de la misma transacción
@@ -1208,12 +1314,12 @@ class DomiciliosService {
         transaction: tx,
       });
 
-      return formatearPedido(actualizado ?? pedido, user, true);
+      return { ...formatearPedido(actualizado ?? pedido, user, true), ...(ticket ? { ticket } : {}) };
     });
   }
 
   /**
-   * Liquida un pedido CONTRA_ENTREGA ya ENTREGADO (sin venta asociada), de forma idempotente y atómica:
+   * Liquida un pedido CONTRA_ENTREGA ya ENTREGADO, de forma idempotente y atómica:
    * - Ejecuta el núcleo `CheckoutService.ejecutarVentaEnTransaccion` reutilizando la comanda existente.
    * - Si en efectivo `montoRecibidoRepartidor !== total`, registra movimiento automático de diferencia
    *   de repartidor en caja (manteniendo el cierre exacto en gaveta) y audita según `AUDIT_DIFERENCIA_CAJA_ALTA_Q`.
@@ -1273,7 +1379,7 @@ class DomiciliosService {
         if (pedido.modalidadPago !== ModalidadPagoDomicilio.CONTRA_ENTREGA) {
           throw new BadRequestError('Solo los pedidos CONTRA_ENTREGA requieren liquidación en caja');
         }
-        if (pedido.ventaId) {
+        if (pedido.liquidadoEn) {
           throw new ConflictError(`El pedido ${pedido.numeroPedido} ya fue liquidado anteriormente`);
         }
         if (pedido.estado !== EstadoPedidoDomicilio.ENTREGADO) {
@@ -1285,21 +1391,7 @@ class DomiciliosService {
           throw new ConflictError('El repartidor debe confirmar que entregó el cobro antes de liquidar en caja');
         }
 
-        const [detalles, comandaExistente] = await Promise.all([
-          PedidoDomicilioDetalle.findAll({
-            where: { pedidoDomicilioId: pedido.id },
-            order: [['id', 'ASC']],
-            transaction: tx,
-          }),
-          Comanda.findOne({
-            where: { pedidoDomicilioId: pedido.id, sucursalId: user.sucursalId },
-            lock: tx.LOCK.UPDATE,
-            transaction: tx,
-          }),
-        ]);
-
         const totalPedido = round2(Number(pedido.total));
-        const costoEnvio = round2(Number(pedido.costoEnvio));
         const metodoPago = input.metodoPago;
 
         let montoRecibidoRepartidor = totalPedido;
@@ -1321,44 +1413,22 @@ class DomiciliosService {
 
         const correlacionId = AuditService.crearCorrelacionId();
 
-        // Ejecutar venta completa (factura, vínculo a comanda existente, caja e inventario)
-        const esParaLlevar = pedido.tipoEntrega === 'LLEVAR';
-        const checkoutRes = await CheckoutService.ejecutarVentaEnTransaccion(
-          tx,
-          user,
-          {
-            tipoServicio: esParaLlevar ? TipoServicio.LLEVAR : TipoServicio.DELIVERY,
-            metodoPago,
-            montoRecibido: montoRecibidoRepartidor,
-            referenciaPago: input.referenciaPago?.trim() || null,
-            clienteNit: pedido.clienteNitSnapshot || 'CF',
-            clienteNombre: pedido.clienteNombreSnapshot,
-            clienteDireccion: esParaLlevar ? 'Recoger en sucursal' : pedido.direccionSnapshot,
-            nombreTurno: `${pedido.numeroPedido} · ${pedido.clienteNombreSnapshot}`.slice(0, 80),
-            observaciones:
-              input.observaciones?.trim() || `Liquidación ${esParaLlevar ? 'para llevar' : 'contra entrega'} ${pedido.numeroPedido}`,
-            items: detalles.map((d) => ({
-              platilloId: d.platilloId,
-              cantidad: Number(d.cantidad),
-              cantidadCortesia: Number(d.cantidadCortesia ?? 0),
-              precioUnitarioSnapshot: Number(d.precioUnitario),
-              notas: d.notas,
-            })),
-          },
-          clientMeta,
-          {
-            idempotencyKey,
-            huella,
-            costoEnvio: esParaLlevar ? 0 : costoEnvio,
-            pedidoDomicilioId: pedido.id,
-            comandaExistente,
-            zonaEntregaNombre: esParaLlevar ? null : pedido.zonaNombreSnapshot,
-            direccionEntrega: esParaLlevar ? null : pedido.direccionSnapshot,
-            referenciaEntrega: esParaLlevar ? null : pedido.referenciaSnapshot,
-            correlacionId,
-            permitirEfectivoMenorEnLiquidacion: true,
-          },
-        );
+        const referenciaPago = input.referenciaPago?.trim() || null;
+        const facturadaAlRecibir = Boolean(pedido.ventaId);
+        let checkoutRes;
+        if (facturadaAlRecibir) {
+          checkoutRes = await cobrarFacturaPendiente(tx, user, pedido, metodoPago, montoRecibidoRepartidor, referenciaPago);
+        } else {
+          const comanda = await Comanda.findOne({
+            where: { pedidoDomicilioId: pedido.id, sucursalId: user.sucursalId },
+            lock: tx.LOCK.UPDATE,
+            transaction: tx,
+          });
+          checkoutRes = await facturarPedido(tx, user, pedido, comanda, {
+            metodoPago, montoRecibido: montoRecibidoRepartidor, referenciaPago,
+            observaciones: input.observaciones?.trim() || ('Liquidación ' + pedido.numeroPedido),
+          }, clientMeta, { idempotencyKey, huella, correlacionId, permitirEfectivoMenorEnLiquidacion: true });
+        }
 
         // Conciliación automática de diferencia de efectivo del repartidor para preservar el cierre exacto
         if (diferenciaLiquidacion < 0) {
@@ -1424,7 +1494,7 @@ class DomiciliosService {
             entidadId: pedido.id,
             valorAnterior: {
               numeroPedido: pedido.numeroPedido,
-              ventaId: null,
+              ventaId: facturadaAlRecibir ? checkoutRes.venta.id : null,
               pendienteLiquidar: true,
             },
             valorNuevo: {
@@ -1459,12 +1529,12 @@ class DomiciliosService {
         return {
           pedido: formatearPedido(actualizado ?? pedido, user, false),
           diferenciaLiquidacion,
-          ticket: {
+          ...(!facturadaAlRecibir ? { ticket: {
             venta: checkoutRes.venta,
             factura: checkoutRes.factura,
             comanda: checkoutRes.comanda,
             sucursal: checkoutRes.sucursal,
-          },
+          } } : {}),
         };
       });
     } catch (error) {
