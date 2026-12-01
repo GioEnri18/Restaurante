@@ -41,9 +41,6 @@ const TRANSICIONES_PEDIDO_LLEVAR = Object.freeze({
 /** Estados considerados activos en el tablero operativo y en la vista móvil del repartidor */
 const ESTADOS_ACTIVOS_DOMICILIO = Object.freeze([NUEVO, EN_PREPARACION, LISTO, EN_RUTA]);
 
-/** Estados en los que todavía se puede asignar o reasignar repartidor */
-const ESTADOS_ASIGNABLES_DOMICILIO = Object.freeze([NUEVO, EN_PREPARACION, LISTO]);
-
 /** Mapeo 1:1 para sincronizar `comandas.estado_cocina` con el estado del pedido a domicilio */
 const MAPA_ESTADO_COMANDA = Object.freeze({
   [NUEVO]: EstadoComanda.PENDIENTE,
@@ -56,7 +53,6 @@ const MAPA_ESTADO_COMANDA = Object.freeze({
 /** Estados permitidos por rol especializado cuando no es ADMIN ni CAJERO */
 const ESTADOS_PERMITIDOS_CHEF = new Set([EN_PREPARACION, LISTO]);
 const ESTADOS_PERMITIDOS_REPARTIDOR = new Set([EN_RUTA, ENTREGADO, FALLIDO]);
-const ROLES_REPARTO = Object.freeze(['REPARTIDOR', 'MOTORISTA']);
 
 function esTransicionValida(estadoActual, estadoNuevo, tipoEntrega = 'DELIVERY') {
   const tabla = tipoEntrega === 'LLEVAR' ? TRANSICIONES_PEDIDO_LLEVAR : TRANSICIONES_PEDIDO_DOMICILIO;
@@ -76,7 +72,7 @@ function validarPermisoTransicion(user, pedido, estadoNuevo) {
   const rol = String(user?.rolCodigo || '').toUpperCase();
 
   if (estadoNuevo === CANCELADO) {
-    if (rol === 'MOTORISTA' || !permisos.includes('domicilios:cancelar')) {
+    if (!permisos.includes('domicilios:cancelar')) {
       throw new ForbiddenError('No tienes permiso para cancelar pedidos a domicilio');
     }
     return;
@@ -97,7 +93,7 @@ function validarPermisoTransicion(user, pedido, estadoNuevo) {
     return;
   }
 
-  if (ROLES_REPARTO.includes(rol) || (!permisos.includes('domicilios:ver') && permisos.includes('domicilios:ver_propios'))) {
+  if (rol === 'REPARTIDOR' || (!permisos.includes('domicilios:ver') && permisos.includes('domicilios:ver_propios'))) {
     if (Number(pedido.repartidorId) !== Number(user.id)) {
       throw new ForbiddenError('Solo puedes actualizar el estado de los pedidos asignados a tu usuario');
     }
@@ -171,10 +167,8 @@ function calcularVencimientoTracking(pedido, ahora = new Date(), ttlHoras = 24) 
 }
 
 module.exports = {
-  ROLES_REPARTO,
   TRANSICIONES_PEDIDO_DOMICILIO,
   ESTADOS_ACTIVOS_DOMICILIO,
-  ESTADOS_ASIGNABLES_DOMICILIO,
   ESTADOS_TERMINALES_DOMICILIO,
   MAPA_ESTADO_COMANDA,
   esTransicionValida,

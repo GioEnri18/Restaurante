@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, matchPath, useLocation } from 'react-router-dom';
 import {
   UtensilsCrossed,
   FileText,
@@ -16,6 +16,7 @@ import {
   X,
   ChefHat,
   Bike,
+  CircleCheck,
 } from 'lucide-react';
 import { env, ROLES_ECONOMIA } from '../../../config/env';
 import { useAuthStore } from '../../../store/auth.store';
@@ -28,6 +29,8 @@ interface NavItem {
   permisoAlguno?: readonly string[];
   habilitado?: boolean;
   rolesPermitidos?: readonly string[];
+  soloPersonal?: boolean;
+  vistaRepartidor?: 'pendientes' | 'entregados';
   adminOnly?: boolean;
   Icon: React.ElementType;
 }
@@ -48,7 +51,26 @@ const NAV_GROUPS: NavGroup[] = [
         hint: 'Entregas, rutas y liquidación',
         permisoAlguno: ['domicilios:ver', 'domicilios:ver_propios'],
         habilitado: env.ENABLE_DELIVERY,
+        soloPersonal: true,
         Icon: Bike,
+      },
+      {
+        to: '/domicilios',
+        label: 'Pedidos pendientes',
+        hint: 'Disponibles y en curso',
+        permiso: 'domicilios:ver_propios',
+        habilitado: env.ENABLE_DELIVERY,
+        vistaRepartidor: 'pendientes',
+        Icon: Bike,
+      },
+      {
+        to: '/domicilios?vista=entregados',
+        label: 'Pedidos entregados',
+        hint: 'Confirmar cobros y ver historial',
+        permiso: 'domicilios:ver_propios',
+        habilitado: env.ENABLE_DELIVERY,
+        vistaRepartidor: 'entregados',
+        Icon: CircleCheck,
       },
       { to: '/caja', label: 'Caja', hint: 'Abrir turno y cuadrar', permiso: 'caja:ver', Icon: Wallet },
       { to: '/facturas', label: 'Facturas', hint: 'Buscar, reimprimir y anular', permiso: 'facturas:ver', Icon: FileText },
@@ -94,12 +116,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapseDesktop,
 }) => {
   const { usuario, can, isAdmin, logout } = useAuthStore();
+  const { pathname, search } = useLocation();
+  const esRepartidor = usuario?.rol.codigo === 'REPARTIDOR';
+  const vistaActual = new URLSearchParams(search).get('vista') === 'entregados' ? 'entregados' : 'pendientes';
 
   // Filtra estrictamente cada grupo y vista según el rol y permisos efectivos
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
       if (item.habilitado === false) return false;
+      if ((item.soloPersonal && esRepartidor) || (item.vistaRepartidor && !esRepartidor)) return false;
       if (item.adminOnly && !isAdmin()) return false;
       if (item.rolesPermitidos && (!usuario || !item.rolesPermitidos.includes(usuario.rol.codigo))) return false;
       if (item.permisoAlguno) return item.permisoAlguno.some(can);
@@ -156,21 +182,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {group.title}
             </p>
             <div className="space-y-0.5">
-              {group.items.map(({ to, label, hint, Icon }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  onClick={onCloseMobile}
-                  className={({ isActive }) =>
-                    `group flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-semibold transition ${
+              {group.items.map(({ to, label, hint, Icon, vistaRepartidor }) => {
+                const isActive = Boolean(matchPath({ path: to.split('?')[0], end: false }, pathname))
+                  && (!vistaRepartidor || vistaRepartidor === vistaActual);
+                return (
+                  <Link
+                    key={to}
+                    to={to}
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={onCloseMobile}
+                    className={`group flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-semibold transition ${
                       isActive
                         ? 'bg-gradient-to-r from-brand-700 to-brand-800 text-white shadow-md shadow-brand-950/50'
                         : 'text-slate-200 hover:bg-slate-900 hover:text-white'
-                    }`
-                  }
-                >
-                  {({ isActive }) => (
-                    <>
+                    }`}
+                  >
                       <Icon className="h-5 w-5 shrink-0 opacity-90" aria-hidden="true" />
                       <div className="min-w-0">
                         <span className="block truncate leading-tight">{label}</span>
@@ -182,10 +208,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           {hint}
                         </span>
                       </div>
-                    </>
-                  )}
-                </NavLink>
-              ))}
+                  </Link>
+                );
+              })}
             </div>
           </div>
         ))}

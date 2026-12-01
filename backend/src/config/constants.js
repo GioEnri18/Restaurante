@@ -123,7 +123,6 @@ const PERMISOS_CATALOGO = [
     // Servicio a Domicilio
     { codigo: 'domicilios:ver', vista: 'domicilios', accion: 'ver', descripcion: 'Ver tablero y detalle de pedidos a domicilio' },
     { codigo: 'domicilios:crear', vista: 'domicilios', accion: 'crear', descripcion: 'Registrar nuevos pedidos a domicilio y clientes' },
-    { codigo: 'domicilios:asignar', vista: 'domicilios', accion: 'asignar', descripcion: 'Asignar o reasignar repartidor a pedidos a domicilio' },
     { codigo: 'domicilios:actualizar_estado', vista: 'domicilios', accion: 'actualizar_estado', descripcion: 'Avanzar estado de pedidos a domicilio según rol' },
     { codigo: 'domicilios:cancelar', vista: 'domicilios', accion: 'cancelar', descripcion: 'Cancelar pedidos a domicilio antes de despachar' },
     { codigo: 'domicilios:liquidar', vista: 'domicilios', accion: 'liquidar', descripcion: 'Liquidar cobros contra entrega en caja' },

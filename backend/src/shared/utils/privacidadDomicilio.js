@@ -6,7 +6,6 @@
 const PERMISOS_CONTACTO_COMPLETO = [
   'domicilios:ver',
   'domicilios:crear',
-  'domicilios:asignar',
   'domicilios:liquidar',
 ];
 

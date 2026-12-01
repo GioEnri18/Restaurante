@@ -188,7 +188,7 @@ export const AccesosPage: React.FC = () => {
     setUserModal(true);
   };
 
-  const rolesAccesoRapido = ['CAJERO', 'AUDITOR', 'AUDITOR_SISTEMA', 'CHEF', 'MOTORISTA', 'ADMIN']
+  const rolesAccesoRapido = ['CAJERO', 'AUDITOR', 'AUDITOR_SISTEMA', 'CHEF', 'REPARTIDOR', 'ADMIN']
     .map((codigo) => roles.find((r) => r.codigo.toUpperCase() === codigo))
     .filter((r): r is RolModel => Boolean(r));
 

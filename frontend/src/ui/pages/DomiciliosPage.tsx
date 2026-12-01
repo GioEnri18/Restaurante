@@ -86,18 +86,19 @@ export const DomiciliosPage: React.FC = () => {
   const can = useAuthStore((s) => s.can);
 
   const canVerTodos = can('domicilios:ver');
-  const esVistaRepartidor = usuario?.rol.codigo === 'MOTORISTA' ||
+  const esVistaRepartidor = usuario?.rol.codigo === 'REPARTIDOR' ||
     (!canVerTodos && can('domicilios:ver_propios'));
   const canActualizar = can('domicilios:actualizar_estado');
-  const canAsignar = can('domicilios:asignar') && !esVistaRepartidor;
   const canCancelar = can('domicilios:cancelar');
   const canLiquidar = can('domicilios:liquidar');
   const canConfigurar = can('domicilios:configurar');
   const canAnularFacturaDirecto = can('facturas:anular');
   const rolCodigo = usuario?.rol.codigo ?? '';
-  const esMotorista = rolCodigo === 'MOTORISTA';
-  const [vistaMotorista, setVistaMotorista] = useState<'disponibles' | 'mios'>('disponibles');
-  const verDisponibles = esMotorista && vistaMotorista === 'disponibles';
+  const esRepartidor = rolCodigo === 'REPARTIDOR';
+  const verEntregados = esRepartidor && searchParams.get('vista') === 'entregados';
+  const verDisponibles = esRepartidor && !verEntregados;
+  const [disponiblesPage, setDisponiblesPage] = useState(1);
+  const [disponiblesMeta, setDisponiblesMeta] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [disponibles, setDisponibles] = useState<Awaited<ReturnType<typeof domiciliosService.listarDisponibles>>['items']>([]);
 
   const [tab, setTab] = useState<'pedidos' | 'zonas' | 'clientes'>(() => {
@@ -127,10 +128,6 @@ export const DomiciliosPage: React.FC = () => {
 
   // Modales operativos
   const [detallePedido, setDetallePedido] = useState<PedidoDomicilioModel | null>(null);
-  const [asignarTarget, setAsignarTarget] = useState<PedidoDomicilioModel | null>(null);
-  const [motoristas, setMotoristas] = useState<Awaited<ReturnType<typeof domiciliosService.listarMotoristas>> | null>(null);
-  const [motoristaId, setMotoristaId] = useState('');
-  const [errorAsignacion, setErrorAsignacion] = useState<string | null>(null);
   const [liquidarTarget, setLiquidarTarget] = useState<PedidoDomicilioModel | null>(null);
   const [cierreTarget, setCierreTarget] = useState<{
     pedido: PedidoDomicilioModel;
@@ -158,8 +155,8 @@ export const DomiciliosPage: React.FC = () => {
   }, [esVistaRepartidor]);
 
   const cargarPedidos = useCallback(
-    async (opts?: { incremental?: boolean; targetPage?: number }) => {
-      const incremental = Boolean(opts?.incremental && ultimoServerTimeRef.current && !esMotorista);
+    async (opts?: { incremental?: boolean; targetPage?: number; targetDisponiblesPage?: number }) => {
+      const incremental = Boolean(opts?.incremental && ultimoServerTimeRef.current && !esRepartidor);
       const paginaConsulta = opts?.targetPage ?? page;
 
       abortRef.current?.abort();
@@ -168,27 +165,27 @@ export const DomiciliosPage: React.FC = () => {
 
       if (!opts?.incremental) setLoading(true);
       try {
-        if (verDisponibles) {
-          const res = await domiciliosService.listarDisponibles(paginaConsulta, controller.signal);
-          setDisponibles(res.items);
-          setMeta(res.meta);
-          setError(null);
-          return;
+        const [res, disponiblesRes] = await Promise.all([
+          domiciliosService.listarPedidos(
+            {
+              page: incremental ? 1 : paginaConsulta,
+              limit: 20,
+              estado: verEntregados ? 'ENTREGADO' : soloPendientes ? '' : estadoFiltro,
+              modalidadPago: soloPendientes ? '' : modalidadFiltro,
+              tipoEntrega: tipoEntregaFiltro,
+              zonaEntregaId: zonaFiltro,
+              pendientesLiquidar: soloPendientes,
+              soloActivos: esVistaRepartidor ? !verEntregados : undefined,
+              desde: incremental ? ultimoServerTimeRef.current ?? undefined : undefined,
+            },
+            controller.signal,
+          ),
+          verDisponibles ? domiciliosService.listarDisponibles(opts?.targetDisponiblesPage ?? disponiblesPage, controller.signal) : null,
+        ]);
+        if (disponiblesRes) {
+          setDisponibles(disponiblesRes.items);
+          setDisponiblesMeta(disponiblesRes.meta);
         }
-        const res = await domiciliosService.listarPedidos(
-          {
-            page: incremental ? 1 : paginaConsulta,
-            limit: 20,
-            estado: soloPendientes ? '' : estadoFiltro,
-            modalidadPago: soloPendientes ? '' : modalidadFiltro,
-            tipoEntrega: tipoEntregaFiltro,
-            zonaEntregaId: zonaFiltro,
-            pendientesLiquidar: soloPendientes,
-            soloActivos: esMotorista ? false : esVistaRepartidor && !estadoFiltro ? true : undefined,
-            desde: incremental ? ultimoServerTimeRef.current ?? undefined : undefined,
-          },
-          controller.signal,
-        );
 
         ultimoServerTimeRef.current = res.serverTime;
         setResumen(res.resumen);
@@ -219,8 +216,13 @@ export const DomiciliosPage: React.FC = () => {
         }
       }
     },
-    [page, estadoFiltro, modalidadFiltro, tipoEntregaFiltro, soloPendientes, zonaFiltro, esVistaRepartidor, esMotorista, verDisponibles],
+    [page, estadoFiltro, modalidadFiltro, tipoEntregaFiltro, soloPendientes, zonaFiltro, esVistaRepartidor, esRepartidor, verDisponibles, verEntregados, disponiblesPage],
   );
+
+  useEffect(() => {
+    setPage(1);
+    setDisponiblesPage(1);
+  }, [verEntregados]);
 
   useEffect(() => {
     void cargarCatalogos();
@@ -280,37 +282,7 @@ export const DomiciliosPage: React.FC = () => {
     }
   };
 
-  async function abrirAsignacion(pedido: PedidoDomicilioModel) {
-    setAsignarTarget(pedido);
-    setMotoristaId(pedido.repartidorId ? String(pedido.repartidorId) : '');
-    setMotoristas(null);
-    setErrorAsignacion(null);
-    try {
-      setMotoristas(await domiciliosService.listarMotoristas());
-    } catch (err) {
-      setErrorAsignacion(err instanceof Error ? err.message : 'No se pudo cargar el personal de reparto.');
-    }
-  }
-
-  async function guardarAsignacion(event: React.FormEvent) {
-    event.preventDefault();
-    if (!asignarTarget || !motoristaId || procesandoId) return;
-    setProcesandoId(asignarTarget.id);
-    setErrorAsignacion(null);
-    try {
-      await domiciliosService.asignarMotorista(asignarTarget.id, Number(motoristaId));
-      setFeedback(`Motorista asignado a ${asignarTarget.numeroPedido}.`);
-      setAsignarTarget(null);
-      window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
-      await cargarPedidos({ incremental: false });
-    } catch (err) {
-      setErrorAsignacion(err instanceof Error ? err.message : 'No se pudo asignar el pedido.');
-    } finally {
-      setProcesandoId(null);
-    }
-  }
-
-  async function gestionarComoMotorista(id: number, accion: 'tomar' | 'confirmar') {
+  async function gestionarComoRepartidor(id: number, accion: 'tomar' | 'confirmar') {
     if (procesandoId !== null) return;
     setProcesandoId(id);
     setError(null);
@@ -319,10 +291,11 @@ export const DomiciliosPage: React.FC = () => {
       if (accion === 'tomar') {
         await domiciliosService.tomarPedido(id);
         setPage(1);
-        setVistaMotorista('mios');
-        setFeedback('Pedido recibido. Ya aparece en Mis pedidos.');
+        setDisponiblesPage(1);
+        setFeedback('Pedido recibido. Ya aparece en tus entregas en curso.');
+        await cargarPedidos({ targetPage: 1, targetDisponiblesPage: 1 });
       } else {
-        await domiciliosService.confirmarCobroMotorista(id);
+        await domiciliosService.confirmarCobroRepartidor(id);
         setFeedback('Confirmaste la entrega del cobro. Caja ya puede liquidar el pedido.');
         await cargarPedidos({ incremental: false });
       }
@@ -419,10 +392,10 @@ export const DomiciliosPage: React.FC = () => {
           </div>
           <div>
             <h1 className="text-2xl font-extrabold text-slate-900">
-              {esMotorista ? 'Pedidos en línea · Motorista' : esVistaRepartidor ? 'Pedidos en línea · Mis entregas' : 'Pedidos en línea'}
+              {esRepartidor ? (verEntregados ? 'Pedidos entregados' : 'Pedidos pendientes') : esVistaRepartidor ? 'Pedidos en línea · Mis entregas' : 'Pedidos en línea'}
             </h1>
             <p className="text-xs text-slate-600">
-              {esMotorista ? 'Toma los pedidos listos para repartir y confirma el cobro al entregarlo a caja.' : esVistaRepartidor
+              {esRepartidor ? (verEntregados ? 'Confirma aquí los cobros que entregas a caja.' : 'Escoge un pedido disponible o actualiza tus entregas en curso.') : esVistaRepartidor
                 ? 'Entregas activas asignadas a tu usuario · Actualización automática'
                 : 'Tablero operativo en tiempo real para pedidos a domicilio, para llevar y liquidación en caja'}
             </p>
@@ -649,47 +622,39 @@ export const DomiciliosPage: React.FC = () => {
             </div>
           )}
 
-          {esMotorista && (
-            <nav aria-label="Vistas del Motorista" className="flex flex-wrap gap-2">
-              {(['disponibles', 'mios'] as const).map((vista) => (
-                <button key={vista} type="button" aria-pressed={vista === vistaMotorista} onClick={() => {
-                  if (vista === vistaMotorista) return;
-                  setPage(1);
-                  setVistaMotorista(vista);
-                }} className={`min-h-[44px] rounded-xl border px-4 text-sm font-bold ${vista === vistaMotorista ? 'bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'}`}>
-                  {vista === 'disponibles' ? 'Pedidos pendientes' : 'Mis pedidos'}
-                </button>
-              ))}
-            </nav>
-          )}
           {verDisponibles && (
-            loading ? <TableSkeleton rows={3} cols={3} /> : disponibles.length === 0 ? (
-              <EmptyState icon={Bike} title="No hay pedidos disponibles" description="Los pedidos listos y sin motorista aparecen aquí." />
+            <section className="space-y-3" aria-label="Pedidos disponibles">
+              <h2 className="text-base font-bold">Disponibles para tomar</h2>
+              {loading ? <TableSkeleton rows={3} cols={3} /> : disponibles.length === 0 ? (
+              <EmptyState icon={Bike} title="No hay pedidos disponibles" description="Los pedidos listos y sin repartidor aparecen aquí." />
             ) : (
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {disponibles.map((pedido) => (
                   <article key={pedido.id} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
                     <h2 className="font-extrabold text-slate-900">{pedido.numeroPedido}</h2>
                     <p className="text-sm text-slate-600">{pedido.zonaNombre} · {formatCurrency(pedido.total)}</p>
-                    <button type="button" disabled={procesandoId !== null} onClick={() => void gestionarComoMotorista(pedido.id, 'tomar')}
+                    <button type="button" disabled={procesandoId !== null} onClick={() => void gestionarComoRepartidor(pedido.id, 'tomar')}
                       className="min-h-[44px] rounded-xl bg-teal-700 px-4 text-sm font-bold text-white hover:bg-teal-800 disabled:opacity-50">
                       Elegir pedido
                     </button>
                   </article>
                 ))}
               </div>
-            )
+            )}
+              {disponiblesMeta.totalPages > 1 && <Pagination meta={disponiblesMeta} onPageChange={setDisponiblesPage} />}
+            </section>
           )}
+          {verDisponibles && <h2 className="text-base font-bold">Mis entregas en curso</h2>}
           {/* Lista / Tarjetas (Vista móvil táctil para repartidor o tarjetas responsivas de tablero) */}
-          {!verDisponibles && (loading ? (
+          {loading ? (
             <TableSkeleton rows={4} cols={5} />
           ) : pedidos.length === 0 ? (
             <EmptyState
               icon={Bike}
-              title={esVistaRepartidor ? 'No tienes entregas activas asignadas' : 'Sin pedidos a domicilio'}
+              title={esVistaRepartidor ? (verEntregados ? 'Todavía no tienes pedidos entregados' : 'No tienes entregas en curso') : 'Sin pedidos a domicilio'}
               description={
                 esVistaRepartidor
-                  ? 'Cuando caja te asigne una entrega aparecerá automáticamente aquí.'
+                  ? (verEntregados ? 'Aquí verás tus entregas completadas y su estado de liquidación.' : 'Escoge un pedido disponible para empezar una entrega.')
                   : 'Registra pedidos desde Menú / Ventas seleccionando «Domicilio».'
               }
             />
@@ -702,10 +667,8 @@ export const DomiciliosPage: React.FC = () => {
                   canCancelar &&
                   !esVistaRepartidor &&
                   ['NUEVO', 'EN_PREPARACION', 'LISTO'].includes(p.estado);
-                const puedeFallarEste = !esMotorista && canActualizar && p.estado === 'EN_RUTA';
-                const puedeAsignarEste = canAsignar && p.tipoEntrega === 'DELIVERY' &&
-                  ['NUEVO', 'EN_PREPARACION', 'LISTO'].includes(p.estado);
-                const faltaMotorista = puedeAsignarEste && siguiente === 'EN_RUTA' && !p.repartidorId;
+                const puedeFallarEste = canActualizar && p.estado === 'EN_RUTA';
+                const esperandoRepartidor = siguiente === 'EN_RUTA' && !p.repartidorId;
 
                 return (
                   <article
@@ -763,10 +726,10 @@ export const DomiciliosPage: React.FC = () => {
                         </p>
                       </div>
 
-                      <ProgresoPedido pedido={p} soloEntrega={esVistaRepartidor} esMotorista={esMotorista} />
+                      <ProgresoPedido pedido={p} soloEntrega={esVistaRepartidor} />
                       {!esVistaRepartidor && p.tipoEntrega === 'DELIVERY' && (
                         <p className="text-xs text-slate-600">
-                          {p.repartidor ? `Motorista: ${p.repartidor.nombreCompleto}` : 'Motorista sin asignar'}
+                          {p.repartidor ? `Repartidor: ${p.repartidor.nombreCompleto}` : 'Sin repartidor'}
                         </p>
                       )}
                       <div className="space-y-1 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
@@ -819,17 +782,11 @@ export const DomiciliosPage: React.FC = () => {
 
                     {/* Botones de acción (táctiles >= 44px para móvil y escritorio) */}
                     <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                      {puedeAsignarEste && (
-                        <button type="button" disabled={ocupado} onClick={() => void abrirAsignacion(p)}
-                          className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 text-xs font-bold text-indigo-900 hover:bg-indigo-100">
-                          <Bike className="h-4 w-4" aria-hidden="true" />
-                          {p.repartidorId ? 'Cambiar motorista' : 'Asignar motorista'}
-                        </button>
-                      )}
-                      {siguiente && (
+                      {esperandoRepartidor && <p className="text-sm text-slate-600">Pendiente de que un repartidor tome el pedido.</p>}
+                      {siguiente && !esperandoRepartidor && (
                         <button
                           type="button"
-                          disabled={ocupado || faltaMotorista}
+                          disabled={ocupado}
                           onClick={() => void handleAvanzarEstado(p, siguiente)}
                           className={`flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold text-white disabled:opacity-50 ${COLOR_ACCION[siguiente] ?? 'bg-slate-700 hover:bg-slate-800'}`}
                         >
@@ -847,29 +804,29 @@ export const DomiciliosPage: React.FC = () => {
                             : siguiente === 'LISTO'
                               ? 'Marcar listo'
                               : siguiente === 'EN_RUTA'
-                                ? esMotorista ? 'Marcar en camino' : 'Marcar en ruta'
+                                ? 'Marcar en ruta'
                                 : p.tipoEntrega === 'LLEVAR'
                                   ? 'Entregar en mostrador'
                                   : 'Marcar entregado'}
                         </button>
                       )}
 
-                      {esMotorista && p.pendienteLiquidar && p.requiereConfirmacionMotorista && !p.confirmadoMotoristaEn && (
-                        <button type="button" disabled={ocupado} onClick={() => void gestionarComoMotorista(p.id, 'confirmar')}
+                      {esRepartidor && p.pendienteLiquidar && p.requiereConfirmacionRepartidor && !p.confirmadoRepartidorEn && (
+                        <button type="button" disabled={ocupado} onClick={() => void gestionarComoRepartidor(p.id, 'confirmar')}
                           className="min-h-[46px] rounded-xl bg-violet-700 px-3 text-xs font-extrabold text-white hover:bg-violet-800 disabled:opacity-50">
                           Confirmar cobro entregado a caja
                         </button>
                       )}
-                      {p.pendienteLiquidar && p.requiereConfirmacionMotorista && (
+                      {p.pendienteLiquidar && p.requiereConfirmacionRepartidor && (p.confirmadoRepartidorEn || !esRepartidor) && (
                         <span className="self-center text-xs font-semibold text-violet-900">
-                          {p.confirmadoMotoristaEn ? 'Confirmado por el Motorista · Pendiente de Caja' : !esMotorista ? 'Pendiente de confirmación del Motorista' : ''}
+                          {p.confirmadoRepartidorEn ? 'Confirmado por el Repartidor · Pendiente de Caja' : !esRepartidor ? 'Pendiente de confirmación del Repartidor' : ''}
                         </span>
                       )}
                       {canLiquidar && p.pendienteLiquidar && (
                         <button
                           type="button"
                           onClick={() => setLiquidarTarget(p)}
-                          disabled={p.requiereConfirmacionMotorista && !p.confirmadoMotoristaEn}
+                          disabled={p.requiereConfirmacionRepartidor && !p.confirmadoRepartidorEn}
                           className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-700 px-3 text-xs font-extrabold text-white hover:bg-violet-800 disabled:opacity-50"
                         >
                           <DollarSign className="h-4 w-4" aria-hidden="true" />
@@ -934,7 +891,7 @@ export const DomiciliosPage: React.FC = () => {
                 );
               })}
             </div>
-          ))}
+          )}
 
           {meta.totalPages > 1 && (
             <Pagination
@@ -948,36 +905,6 @@ export const DomiciliosPage: React.FC = () => {
       )}
 
       {/* Modal de Liquidación CONTRA_ENTREGA */}
-      {asignarTarget && (
-        <Modal open title={`Asignar motorista a ${asignarTarget.numeroPedido}`}
-          onClose={() => { if (!procesandoId) setAsignarTarget(null); }}>
-          <form onSubmit={(event) => void guardarAsignacion(event)} className="space-y-4">
-            {errorAsignacion && <Alert type="error" message={errorAsignacion} />}
-            {motoristas ? (
-              <Field label="Motorista">
-                <select value={motoristaId} onChange={(event) => setMotoristaId(event.target.value)}
-                  disabled={Boolean(procesandoId)}
-                  className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 text-sm">
-                  <option value="">{motoristas.length ? 'Selecciona a un motorista' : 'Sin motoristas activos'}</option>
-                  {motoristas.map((motorista) => (
-                    <option key={motorista.id} value={motorista.id}>{motorista.nombreCompleto}</option>
-                  ))}
-                </select>
-              </Field>
-            ) : !errorAsignacion && <p role="status" className="text-sm text-slate-600">Cargando motoristas…</p>}
-            <div className="flex justify-end gap-2">
-              <button type="button" disabled={Boolean(procesandoId)} onClick={() => setAsignarTarget(null)}
-                className="min-h-[44px] rounded-xl border border-slate-300 px-4 text-sm font-semibold">
-                Cancelar
-              </button>
-              <button type="submit" disabled={Boolean(procesandoId) || !motoristas?.some((motorista) => String(motorista.id) === motoristaId)}
-                className="min-h-[44px] rounded-xl bg-indigo-700 px-4 text-sm font-bold text-white hover:bg-indigo-800 disabled:opacity-50">
-                {procesandoId ? 'Asignando…' : 'Confirmar asignación'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
       <LiquidarPedidoModal
         pedido={liquidarTarget}
         onClose={() => setLiquidarTarget(null)}

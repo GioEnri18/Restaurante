@@ -190,13 +190,8 @@ const crearPedidoSchema = z
     }
   });
 
-const asignarRepartidorSchema = z.object({
-  repartidorId: idPositivo,
-});
-
 const actualizarEstadoSchema = z.object({
   estadoNuevo: z.enum(Object.values(EstadoPedidoDomicilio)),
-  repartidorId: idPositivo.optional(),
   motivo: z.string().trim().max(300).optional(),
   codigoMotivo: z.enum(Object.values(CODIGOS_MOTIVO_AUDITORIA)).optional(),
   autorizacionSupervisor: autorizacionSupervisorSchema.optional(),
@@ -286,11 +281,6 @@ router.patch(
 
 // --- Repartidores y pedidos ---
 router.get(
-  '/repartidores',
-  requirePermission('domicilios:ver', 'domicilios:asignar', 'domicilios:crear'),
-  DomiciliosController.listarRepartidores,
-);
-router.get(
   '/pedidos',
   requirePermission('domicilios:ver', 'domicilios:ver_propios'),
   validate(listarPedidosQuerySchema, 'query'),
@@ -300,7 +290,7 @@ router.get(
   '/pedidos/disponibles',
   requirePermission('domicilios:ver_propios'),
   validate(z.object(paginacionQuery), 'query'),
-  DomiciliosController.listarDisponiblesMotorista,
+  DomiciliosController.listarDisponiblesRepartidor,
 );
 router.post(
   '/pedidos/:id/tomar',
@@ -312,7 +302,7 @@ router.post(
   '/pedidos/:id/confirmar-cobro',
   requirePermission('domicilios:ver_propios'),
   validate(idParamsSchema, 'params'),
-  DomiciliosController.confirmarCobroMotorista,
+  DomiciliosController.confirmarCobroRepartidor,
 );
 router.get(
   '/pedidos/:id',
@@ -325,13 +315,6 @@ router.post(
   requirePermission('domicilios:crear'),
   validate(crearPedidoSchema),
   DomiciliosController.crearPedido,
-);
-router.patch(
-  '/pedidos/:id/asignar',
-  requirePermission('domicilios:asignar'),
-  validate(idParamsSchema, 'params'),
-  validate(asignarRepartidorSchema),
-  DomiciliosController.asignarRepartidor,
 );
 router.patch(
   '/pedidos/:id/estado',

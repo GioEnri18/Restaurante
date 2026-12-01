@@ -360,6 +360,9 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.ok(pedido.comanda, 'CONTRA_ENTREGA debe crear comanda de cocina sin venta');
     const comandaInicialId = pedido.comanda.id;
     assert.equal(Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz), stockAntes);
+    const antesDeCocina = await api('GET', '/domicilios/pedidos/disponibles', repartidor1.jwt);
+    assert.equal(antesDeCocina.status, 200);
+    assert.equal(antesDeCocina.body.data.some((p) => p.id === pedido.id), false);
 
     // 2. CHEF pasa NUEVO -> EN_PREPARACION -> LISTO y sincroniza comanda (LISTA)
     const rPrep = await api('PATCH', `/domicilios/pedidos/${pedido.id}/estado`, chef.jwt, {
@@ -378,12 +381,22 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
       estadoNuevo: EstadoPedidoDomicilio.EN_RUTA,
     });
     assert.equal(chefRuta.status, 403);
-
-    // 3. Asignar repartidor1 y validar aislamiento de repartidor2 (privacidad)
-    const rAsig = await api('PATCH', `/domicilios/pedidos/${pedido.id}/asignar`, cajero.jwt, {
+    const salidaSinRepartidor = await api('PATCH', `/domicilios/pedidos/${pedido.id}/estado`, cajero.jwt, {
+      estadoNuevo: EstadoPedidoDomicilio.EN_RUTA,
       repartidorId: repartidor1.actor.id,
     });
+    assert.equal(salidaSinRepartidor.status, 409);
+
+    // 3. El primer repartidor toma el pedido y el segundo no puede reclamarlo.
+    const disponibles = await api('GET', '/domicilios/pedidos/disponibles', repartidor1.jwt);
+    assert.equal(disponibles.status, 200);
+    const disponible = disponibles.body.data.find((p) => p.id === pedido.id);
+    assert.ok(disponible);
+    assert.equal('clienteTelefono' in disponible, false);
+    const rAsig = await api('POST', `/domicilios/pedidos/${pedido.id}/tomar`, repartidor1.jwt);
     assert.equal(rAsig.status, 200);
+    const segundaToma = await api('POST', `/domicilios/pedidos/${pedido.id}/tomar`, repartidor2.jwt);
+    assert.equal(segundaToma.status, 409);
 
     const rep2Listado = await api('GET', '/domicilios/pedidos', repartidor2.jwt);
     assert.equal(rep2Listado.status, 200);
@@ -418,14 +431,27 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
       (err) => err.statusCode === 409 && /pendientes de liquidar/i.test(err.message),
     );
 
-    // 6. Liquidar con faltante de Q10 (repartidor entrega Q85 de Q95)
+    // 6. Caja solo puede liquidar después de la confirmación del repartidor asignado.
+    const rutaLiquidacion = `/domicilios/pedidos/${pedido.id}/liquidar`;
+    const rutaConfirmacion = `/domicilios/pedidos/${pedido.id}/confirmar-cobro`;
     const liqKey = crypto.randomUUID();
-    const rLiq = await api('POST', `/domicilios/pedidos/${pedido.id}/liquidar`, cajero.jwt, {
+    const liquidacion = {
       idempotencyKey: liqKey,
       metodoPago: MetodoPago.EFECTIVO,
       montoRecibidoRepartidor: 85,
       observaciones: 'Faltante Q10 reconocido por repartidor',
-    });
+    };
+    const antesDeConfirmar = await api('POST', rutaLiquidacion, cajero.jwt, liquidacion);
+    assert.equal(antesDeConfirmar.status, 409);
+    const confirmacionAjena = await api('POST', rutaConfirmacion, repartidor2.jwt);
+    assert.equal(confirmacionAjena.status, 404);
+    const confirmacion = await api('POST', rutaConfirmacion, repartidor1.jwt);
+    assert.equal(confirmacion.status, 200);
+    const cajaTrasConfirmar = await CajaService.obtenerCajaActual(sucursal.id, false);
+    assert.equal(cajaTrasConfirmar.montoEsperadoEfectivo, cajaActual.montoEsperadoEfectivo);
+    const entregados = await api('GET', '/domicilios/pedidos?estado=ENTREGADO', repartidor1.jwt);
+    assert.ok(entregados.body.data.find((p) => p.id === pedido.id)?.confirmadoRepartidorEn);
+    const rLiq = await api('POST', rutaLiquidacion, cajero.jwt, liquidacion);
     assert.equal(rLiq.status, 200);
     assert.equal(rLiq.body.data.diferenciaLiquidacion, -10);
     assert.ok(rLiq.body.data.pedido.ventaId);
@@ -561,9 +587,9 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     );
     assert.equal(Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz), stockAntesPrep - 8);
 
-    await DomiciliosService.asignarRepartidor(cajero.actor, pPrep.pedido.id, repartidor1.actor.id, CLIENT_META);
     await DomiciliosService.actualizarEstado(chef.actor, pPrep.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.EN_PREPARACION }, CLIENT_META);
     await DomiciliosService.actualizarEstado(chef.actor, pPrep.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.LISTO }, CLIENT_META);
+    await DomiciliosService.tomarPedido(repartidor1.actor, pPrep.pedido.id, CLIENT_META);
     await DomiciliosService.actualizarEstado(repartidor1.actor, pPrep.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.EN_RUTA }, CLIENT_META);
 
     // Sin credenciales de supervisor (cajero no tiene facturas:anular) -> 400

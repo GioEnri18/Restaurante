@@ -142,10 +142,7 @@ PedidoDomicilio.init(
     },
     liquidadoPorId: { type: DataTypes.INTEGER, allowNull: true, field: 'liquidado_por_id' },
     liquidadoEn: { type: DataTypes.DATE, allowNull: true, field: 'liquidado_en' },
-    requiereConfirmacionMotorista: {
-      type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false, field: 'requiere_confirmacion_motorista',
-    },
-    confirmadoMotoristaEn: { type: DataTypes.DATE, allowNull: true, field: 'confirmado_motorista_en' },
+    confirmadoRepartidorEn: { type: DataTypes.DATE, allowNull: true, field: 'confirmado_motorista_en' },
     motivoCierre: { type: DataTypes.STRING(300), allowNull: true, field: 'motivo_cierre' },
     mermaGenerada: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false, field: 'merma_generada' },
     facturaAnuladaCierre: {

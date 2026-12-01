@@ -78,7 +78,6 @@ async function main() {
                 'mermas:crear',
                 'domicilios:ver',
                 'domicilios:crear',
-                'domicilios:asignar',
                 'domicilios:actualizar_estado',
                 'domicilios:cancelar',
                 'domicilios:liquidar',

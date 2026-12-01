@@ -67,7 +67,8 @@ const PASOS_LLEVAR: Array<{ estado: EstadoPedidoDomicilio; label: string; desc: 
 const PASOS_DELIVERY: Array<{ estado: EstadoPedidoDomicilio; label: string; desc: string }> = [
   { estado: 'NUEVO', label: 'Recibido', desc: 'Esperando confirmación del restaurante' },
   { estado: 'EN_PREPARACION', label: 'En cocina', desc: 'Estamos preparando tu orden' },
-  { estado: 'EN_RUTA', label: 'En ruta', desc: 'Nuestro repartidor va hacia tu dirección' },
+  { estado: 'LISTO', label: 'Empacado', desc: 'Listo para salir con repartidor' },
+  { estado: 'EN_RUTA', label: 'En camino', desc: 'Nuestro repartidor va hacia tu dirección' },
   { estado: 'ENTREGADO', label: 'Entregado', desc: '¡Buen provecho!' },
 ];
 
@@ -133,10 +134,7 @@ const SeguimientoPedidoView: React.FC<{
   };
 
   const pasos = pedido?.tipoEntrega === 'LLEVAR' ? PASOS_LLEVAR : PASOS_DELIVERY;
-  const estadoVisible = pedido?.tipoEntrega === 'DELIVERY' && pedido.estado === 'LISTO'
-    ? 'EN_PREPARACION'
-    : pedido?.estado;
-  const indiceActual = pasos.findIndex((p) => p.estado === estadoVisible);
+  const indiceActual = pasos.findIndex((p) => p.estado === pedido?.estado);
   const esCanceladoOFallido = pedido?.estado === 'CANCELADO' || pedido?.estado === 'FALLIDO';
 
   return (

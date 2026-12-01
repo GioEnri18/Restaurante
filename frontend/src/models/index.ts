@@ -720,8 +720,8 @@ export interface PedidoDomicilioModel {
   diferenciaLiquidacion: number | null;
   referenciaPagoLiquidacion: string | null;
   liquidadoEn: string | null;
-  requiereConfirmacionMotorista: boolean;
-  confirmadoMotoristaEn: string | null;
+  requiereConfirmacionRepartidor: boolean;
+  confirmadoRepartidorEn: string | null;
   motivoCierre: string | null;
   mermaGenerada: boolean;
   facturaAnuladaCierre: boolean;

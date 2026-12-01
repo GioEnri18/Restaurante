@@ -124,15 +124,6 @@ class DomiciliosController {
   }
 
   // --- Repartidores y pedidos ---
-  static async listarRepartidores(req, res, next) {
-    try {
-      const data = await DomiciliosService.listarRepartidores(req.user.sucursalId);
-      res.status(200).json({ ok: true, data });
-    } catch (error) {
-      next(error);
-    }
-  }
-
   static async listarPedidos(req, res, next) {
     try {
       const { items, resumen, serverTime, meta } = await DomiciliosService.listar(req.user, req.query);
@@ -142,9 +133,9 @@ class DomiciliosController {
     }
   }
 
-  static async listarDisponiblesMotorista(req, res, next) {
+  static async listarDisponiblesRepartidor(req, res, next) {
     try {
-      const { items, meta } = await DomiciliosService.listarDisponiblesMotorista(req.user, req.query);
+      const { items, meta } = await DomiciliosService.listarDisponiblesRepartidor(req.user, req.query);
       res.json({ ok: true, data: items, meta });
     } catch (error) { next(error); }
   }
@@ -156,9 +147,9 @@ class DomiciliosController {
     } catch (error) { next(error); }
   }
 
-  static async confirmarCobroMotorista(req, res, next) {
+  static async confirmarCobroRepartidor(req, res, next) {
     try {
-      await DomiciliosService.confirmarCobroMotorista(req.user, Number(req.params.id), req.clientMeta);
+      await DomiciliosService.confirmarCobroRepartidor(req.user, Number(req.params.id), req.clientMeta);
       res.json({ ok: true });
     } catch (error) { next(error); }
   }
@@ -176,20 +167,6 @@ class DomiciliosController {
     try {
       const data = await DomiciliosService.crearPedido(req.user, req.body, req.clientMeta);
       res.status(201).json({ ok: true, data });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  static async asignarRepartidor(req, res, next) {
-    try {
-      const data = await DomiciliosService.asignarRepartidor(
-        req.user,
-        Number(req.params.id),
-        Number(req.body.repartidorId),
-        req.clientMeta,
-      );
-      res.status(200).json({ ok: true, data });
     } catch (error) {
       next(error);
     }
