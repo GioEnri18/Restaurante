@@ -123,14 +123,14 @@ function requiereMermaAlCerrar(estadoAnterior, estadoNuevo) {
 
 /**
  * Regla de negocio #3:
- * Pendiente de liquidar = ENTREGADO + CONTRA_ENTREGA + sin venta asociada.
+ * Pendiente de liquidar = ENTREGADO + CONTRA_ENTREGA + sin confirmación de caja.
  */
 function esPendienteDeLiquidar(pedido) {
   if (!pedido) return false;
   return (
     pedido.modalidadPago === ModalidadPagoDomicilio.CONTRA_ENTREGA
     && pedido.estado === ENTREGADO
-    && !pedido.ventaId
+    && !pedido.liquidadoEn
   );
 }
 

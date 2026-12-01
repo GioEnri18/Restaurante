@@ -80,6 +80,7 @@ interface ListadoPedidosApiResponse {
 export function construirTicketEntregaDesdePedido(
   pedido: PedidoDomicilioModel,
   sucursal: { nombre: string; nit: string; direccion: string; telefono: string | null },
+  ticketVenta?: TicketImprimibleModel,
 ): TicketImprimibleModel {
   const entrega = {
     numeroPedido: pedido.numeroPedido,
@@ -96,6 +97,8 @@ export function construirTicketEntregaDesdePedido(
     montoConQuePaga: pedido.montoConQuePaga,
     observaciones: pedido.observaciones,
   };
+
+  if (ticketVenta) return { ...ticketVenta, entrega };
 
   return {
     sucursal,
@@ -298,9 +301,12 @@ export const domiciliosService = {
       motivo?: string;
       autorizacionSupervisor?: { identifier: string; password: string };
     },
-  ): Promise<PedidoDomicilioModel> {
-    const res = await httpClient.patch<unknown>(`/domicilios/pedidos/${pedidoId}/estado`, payload);
-    return domiciliosAdapter.fromPedidoJson(res.data);
+  ): Promise<PedidoDomicilioModel & { ticket?: TicketImprimibleModel }> {
+    const res = await httpClient.patch<Record<string, unknown>>(`/domicilios/pedidos/${pedidoId}/estado`, payload);
+    return {
+      ...domiciliosAdapter.fromPedidoJson(res.data),
+      ticket: res.data?.ticket ? ventasAdapter.fromConfirmarVentaJson(res.data.ticket) : undefined,
+    };
   },
 
   async liquidarPedido(

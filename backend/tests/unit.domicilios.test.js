@@ -73,7 +73,7 @@ describe('Pruebas unitarias del módulo Servicio a Domicilio (sin base de datos)
       assert.equal(requiereMermaAlCerrar(EN_RUTA, ENTREGADO), false);
     });
 
-    it('identifica exactamente pedidos pendientes de liquidar (ENTREGADO + CONTRA_ENTREGA + sin venta)', () => {
+    it('identifica entregas sin liquidar aunque la factura ya esté emitida', () => {
       assert.equal(
         esPendienteDeLiquidar({
           modalidadPago: ModalidadPagoDomicilio.CONTRA_ENTREGA,
@@ -87,6 +87,16 @@ describe('Pruebas unitarias del módulo Servicio a Domicilio (sin base de datos)
           modalidadPago: ModalidadPagoDomicilio.CONTRA_ENTREGA,
           estado: ENTREGADO,
           ventaId: 42,
+          liquidadoEn: null,
+        }),
+        true,
+      );
+      assert.equal(
+        esPendienteDeLiquidar({
+          modalidadPago: ModalidadPagoDomicilio.CONTRA_ENTREGA,
+          estado: ENTREGADO,
+          ventaId: 42,
+          liquidadoEn: new Date('2026-11-26T10:00:00.000Z'),
         }),
         false,
       );

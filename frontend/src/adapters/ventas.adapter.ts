@@ -183,6 +183,7 @@ interface RawTicketVentaDetalleJson {
 /** Venta confirmada embebida en la respuesta de /api/v1/ventas/confirmar. */
 interface RawTicketVentaJson {
   id?: number | string;
+  estado?: string;
   tipoServicio?: string;
   metodoPago?: string;
   costoEnvio?: number | string;
@@ -442,6 +443,7 @@ export const ventasAdapter = {
         id: Number(venta.id),
         tipoServicio: toTipoServicio(venta.tipoServicio, 'MOSTRADOR'),
         metodoPago: toMetodoPago(venta.metodoPago),
+        pendienteCobro: venta.estado === 'PENDIENTE_COBRO',
         costoEnvio: Number(venta.costoEnvio ?? factura.costoEnvio ?? 0),
         montoRecibido: Number(venta.montoRecibido ?? 0),
         cambio: Number(venta.cambio ?? 0),

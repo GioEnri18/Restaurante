@@ -16,6 +16,7 @@ const MetodoPago = {
     SIN_COBRO: 'SIN_COBRO',
 };
 const EstadoVenta = {
+    PENDIENTE_COBRO: 'PENDIENTE_COBRO',
     COMPLETADA: 'COMPLETADA',
     ANULADA: 'ANULADA',
 };

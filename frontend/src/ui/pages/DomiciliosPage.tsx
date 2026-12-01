@@ -138,7 +138,7 @@ export const DomiciliosPage: React.FC = () => {
   const [supPass, setSupPass] = useState('');
   const [ticketImprimir, setTicketImprimir] = useState<{
     ticket: TicketImprimibleModel;
-    documento: 'recepcion' | 'cocina' | 'entrega' | 'factura';
+    documento: 'recepcion' | 'recepcion-facturada' | 'cocina' | 'entrega' | 'factura';
     automatico: boolean;
   } | null>(null);
 
@@ -274,7 +274,9 @@ export const DomiciliosPage: React.FC = () => {
     try {
       const act = await domiciliosService.actualizarEstado(pedido.id, { estadoNuevo });
       if (estadoNuevo === 'EN_PREPARACION' && act.comanda) {
-        imprimirPedido(act, act.tipoEntrega === 'DELIVERY' ? 'recepcion' : 'cocina', true);
+        imprimirPedido(act, act.ticket ? 'recepcion-facturada' : act.tipoEntrega === 'DELIVERY' ? 'recepcion' : 'cocina', true, act.ticket);
+      } else if (estadoNuevo === 'EN_RUTA' && act.ticket) {
+        setTicketImprimir({ ticket: act.ticket, documento: 'factura', automatico: true });
       }
       setFeedback(`Pedido ${act.numeroPedido} actualizado a ${ETIQUETA_ESTADO[estadoNuevo]}.`);
       window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));
@@ -344,7 +346,12 @@ export const DomiciliosPage: React.FC = () => {
     }
   };
 
-  const imprimirPedido = (pedido: PedidoDomicilioModel, documento: 'recepcion' | 'cocina' | 'entrega', automatico = false) => {
+  const imprimirPedido = (
+    pedido: PedidoDomicilioModel,
+    documento: 'recepcion' | 'recepcion-facturada' | 'cocina' | 'entrega',
+    automatico = false,
+    ticketVenta?: TicketImprimibleModel,
+  ) => {
     const sucursal = usuario?.sucursal
       ? {
           nombre: usuario.sucursal.nombre,
@@ -353,7 +360,7 @@ export const DomiciliosPage: React.FC = () => {
           telefono: usuario.sucursal.telefono,
         }
       : { nombre: env.APP_NAME, nit: 'CF', direccion: 'Guatemala', telefono: null };
-    const ticket = construirTicketEntregaDesdePedido(pedido, sucursal);
+    const ticket = construirTicketEntregaDesdePedido(pedido, sucursal, ticketVenta);
     setTicketImprimir({ ticket, documento, automatico });
   };
 
@@ -759,7 +766,7 @@ export const DomiciliosPage: React.FC = () => {
                             {p.referencia ? ` (Ref: ${p.referencia})` : ''}
                           </span>
                         </p>
-                        {p.modalidadPago === 'CONTRA_ENTREGA' && !p.ventaId && (
+                        {p.modalidadPago === 'CONTRA_ENTREGA' && !p.liquidadoEn && (
                           <p className="mt-1 rounded-lg bg-amber-100 px-2 py-1 font-extrabold text-amber-950">
                             Cobrar al entregar: {formatCurrency(p.total)} ({p.metodoPagoEsperado})
                             {p.montoConQuePaga && p.montoConQuePaga > p.total
@@ -928,7 +935,7 @@ export const DomiciliosPage: React.FC = () => {
           setFeedback(
             `Pedido ${pedido.numeroPedido} liquidado correctamente.${diferenciaLiquidacion !== 0 ? ` Diferencia registrada: ${formatCurrency(diferenciaLiquidacion)}.` : ''}`,
           );
-          if (ticket) {
+          if (ticket && pedido.tipoEntrega === 'LLEVAR') {
             setTicketImprimir({ ticket, documento: 'factura', automatico: true });
           }
           await cargarPedidos({ incremental: false });
@@ -1092,9 +1099,10 @@ export const DomiciliosPage: React.FC = () => {
 
       <PrintTicketsModal
         ticket={ticketImprimir?.ticket ?? null}
-        includeFactura={ticketImprimir?.documento === 'factura'}
-        includeComanda={ticketImprimir?.documento === 'recepcion' || ticketImprimir?.documento === 'cocina'}
-        includeEntrega={ticketImprimir?.documento === 'recepcion' || ticketImprimir?.documento === 'entrega'}
+        includeFactura={ticketImprimir?.documento === 'factura' || ticketImprimir?.documento === 'recepcion-facturada'}
+        includeComanda={['recepcion', 'recepcion-facturada', 'cocina'].includes(ticketImprimir?.documento ?? '')}
+        includeComandaMostrador={ticketImprimir?.documento !== 'recepcion-facturada'}
+        includeEntrega={['recepcion', 'recepcion-facturada', 'entrega'].includes(ticketImprimir?.documento ?? '')}
         reimpresionComanda={!ticketImprimir?.automatico}
         autoPrint={ticketImprimir?.automatico}
         onClose={() => setTicketImprimir(null)}
