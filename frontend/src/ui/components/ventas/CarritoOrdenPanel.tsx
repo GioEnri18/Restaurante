@@ -5,14 +5,10 @@ import {
   Minus,
   Trash2,
   ShoppingCart,
-  Utensils,
-  ShoppingBag,
-  Store,
   CheckCircle2,
   StickyNote,
   UserRound,
   AlertTriangle,
-  Bike,
   X,
 } from 'lucide-react';
 import { env } from '../../../config/env';
@@ -60,7 +56,6 @@ export interface CarritoOrdenPanelProps {
   mode?: 'sidebar' | 'sheet';
   titleId?: string;
   onCloseSheet?: () => void;
-  onSetTipoServicio: (tipo: TipoServicio) => void;
   onSetMesaId: (mesaId: number | null) => void;
   onSetNombreTurno: (nombre: string) => void;
   onUpdateQty: (lineKey: string, delta: number) => void;
@@ -88,7 +83,6 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
   mode = 'sidebar',
   titleId,
   onCloseSheet,
-  onSetTipoServicio,
   onSetMesaId,
   onSetNombreTurno,
   onUpdateQty,
@@ -100,6 +94,9 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
 }) => {
   const [expandedNoteKey, setExpandedNoteKey] = useState<string | null>(null);
   const isSheet = mode === 'sheet';
+  const mostrarCampoTurno =
+    tipoServicio !== 'DELIVERY' && (!habilitarMesas || tipoServicio !== 'MESA');
+  const mostrarMapaMesas = habilitarMesas && tipoServicio === 'MESA';
 
   const toggleNotaRapida = (lineKey: string, currentNotas: string, chip: string) => {
     const partes = currentNotas
@@ -160,126 +157,60 @@ export const CarritoOrdenPanel: React.FC<CarritoOrdenPanelProps> = ({
           </div>
         </div>
 
-        {/* Selector enfocado en Mostrador + Para Llevar (+ Domicilio y Mesas condicionales por .env) */}
-        <div className="space-y-3 border-b border-slate-200 bg-slate-50/70 p-3.5">
-          <div
-            className={`grid gap-2 ${
-              habilitarMesas && habilitarDelivery
-                ? 'grid-cols-2 sm:grid-cols-4'
-                : habilitarMesas || habilitarDelivery
-                  ? 'grid-cols-3'
-                  : 'grid-cols-2'
-            }`}
-          >
-            <button
-              type="button"
-              aria-pressed={tipoServicio === 'MOSTRADOR'}
-              onClick={() => onSetTipoServicio('MOSTRADOR')}
-              className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border text-xs font-extrabold transition ${
-                tipoServicio === 'MOSTRADOR'
-                  ? 'border-brand-700 bg-brand-700 text-white shadow-sm'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <Store className="h-4 w-4" aria-hidden="true" />
-              Mostrador
-            </button>
-            <button
-              type="button"
-              aria-pressed={tipoServicio === 'LLEVAR'}
-              onClick={() => onSetTipoServicio('LLEVAR')}
-              className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border text-xs font-extrabold transition ${
-                tipoServicio === 'LLEVAR'
-                  ? 'border-brand-700 bg-brand-700 text-white shadow-sm'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-              Para Llevar
-            </button>
-            {habilitarDelivery && (
-              <button
-                type="button"
-                aria-pressed={tipoServicio === 'DELIVERY'}
-                onClick={() => onSetTipoServicio('DELIVERY')}
-                className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border text-xs font-extrabold transition ${
-                  tipoServicio === 'DELIVERY'
-                    ? 'border-brand-700 bg-brand-700 text-white shadow-sm'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Bike className="h-4 w-4" aria-hidden="true" />
-                Domicilio
-              </button>
+        {/* Campo rápido de turno o selector de mesa según el servicio elegido arriba */}
+        {(mostrarCampoTurno || mostrarMapaMesas) && (
+          <div className="space-y-3 border-b border-slate-200 bg-slate-50/70 p-3.5">
+            {mostrarCampoTurno && (
+              <Field label="Nombre o turno para llamar en mostrador (opcional)" srOnlyLabel>
+                {(controlProps) => (
+                  <div className="relative">
+                    <UserRound
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                      aria-hidden="true"
+                    />
+                    <input
+                      {...controlProps}
+                      type="text"
+                      value={nombreTurno}
+                      onChange={(e) => onSetNombreTurno(e.target.value)}
+                      placeholder="Nombre o turno para llamar en mostrador (opcional)"
+                      className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs font-semibold text-slate-800 outline-none focus:border-brand-400"
+                    />
+                  </div>
+                )}
+              </Field>
             )}
-            {habilitarMesas && (
-              <button
-                type="button"
-                aria-pressed={tipoServicio === 'MESA'}
-                onClick={() => onSetTipoServicio('MESA')}
-                className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border text-xs font-extrabold transition ${
-                  tipoServicio === 'MESA'
-                    ? 'border-brand-700 bg-brand-700 text-white shadow-sm'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Utensils className="h-4 w-4" aria-hidden="true" />
-                Mesa
-              </button>
+
+            {/* Mapa de mesas conservado y listo para activar en el futuro (VITE_ENABLE_TABLE_SERVICE=true) */}
+            {mostrarMapaMesas && (
+              <div>
+                <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-600">
+                  Toca una mesa:
+                </p>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {mesas.map((m) => {
+                    const selected = mesaId === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => onSetMesaId(m.id)}
+                        className={`flex min-h-[42px] flex-col items-center justify-center rounded-xl border text-xs font-extrabold transition ${
+                          selected
+                            ? 'border-brand-700 bg-brand-50 text-brand-700 ring-2 ring-brand-200'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>{m.numero}</span>
+                        <span className="text-xs font-medium text-slate-600">{m.capacidad}p</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
-
-          {/* Campo rápido de nombre o turno para entrega en mostrador */}
-          {tipoServicio !== 'DELIVERY' && (!habilitarMesas || tipoServicio !== 'MESA') && (
-            <Field label="Nombre o turno para llamar en mostrador (opcional)" srOnlyLabel>
-              {(controlProps) => (
-                <div className="relative">
-                  <UserRound
-                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                    aria-hidden="true"
-                  />
-                  <input
-                    {...controlProps}
-                    type="text"
-                    value={nombreTurno}
-                    onChange={(e) => onSetNombreTurno(e.target.value)}
-                    placeholder="Nombre o turno para llamar en mostrador (opcional)"
-                    className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs font-semibold text-slate-800 outline-none focus:border-brand-400"
-                  />
-                </div>
-              )}
-            </Field>
-          )}
-
-          {/* Mapa de mesas conservado y listo para activar en el futuro (VITE_ENABLE_TABLE_SERVICE=true) */}
-          {habilitarMesas && tipoServicio === 'MESA' && (
-            <div>
-              <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-600">
-                Toca una mesa:
-              </p>
-              <div className="grid grid-cols-4 gap-1.5">
-                {mesas.map((m) => {
-                  const selected = mesaId === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => onSetMesaId(m.id)}
-                      className={`flex min-h-[42px] flex-col items-center justify-center rounded-xl border text-xs font-extrabold transition ${
-                        selected
-                          ? 'border-brand-700 bg-brand-50 text-brand-700 ring-2 ring-brand-200'
-                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span>{m.numero}</span>
-                      <span className="text-xs font-medium text-slate-600">{m.capacidad}p</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
+        )}
 
         {/* Ítems de la orden */}
         <div

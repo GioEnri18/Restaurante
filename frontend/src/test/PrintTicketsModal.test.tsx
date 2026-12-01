@@ -59,7 +59,7 @@ const TICKET_MOCK: TicketImprimibleModel = {
   },
 };
 
-describe('PrintTicketsModal (1 clic -> Factura -> Comanda Cocina -> Comanda Mostrador)', () => {
+describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda Cocina)', () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.spyOn(printAgentService, 'verificarEstado').mockResolvedValue(false);
@@ -70,7 +70,7 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Cocina -> Comanda Most
     vi.restoreAllMocks();
   });
 
-  it('con 1 solo clic imprime en orden exacto: 1. Factura -> 2. Comanda Cocina -> 3. Comanda Mostrador', async () => {
+  it('con 1 solo clic imprime en orden exacto: 1. Factura -> 2. Comanda Mostrador -> 3. Comanda Cocina', async () => {
     const user = userEvent.setup();
     const capturasEnPrint: string[][] = [];
 
@@ -97,20 +97,20 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Cocina -> Comanda Most
     expect(capturasEnPrint).toHaveLength(1);
     expect(capturasEnPrint[0]).toEqual([
       'factura-cliente',
-      'comanda-cocina',
       'comanda-mostrador',
+      'comanda-cocina',
     ]);
 
     const paginas = Array.from(
       document.body.querySelectorAll<HTMLElement>('.print-only-root .print-ticket-page'),
     );
     expect(paginas[0].textContent).toContain('FACTURA A-000018');
-    expect(paginas[1].textContent).toContain('COMANDA COCINA');
-    expect(paginas[2].textContent).toContain('COMANDA MOSTRADOR');
+    expect(paginas[1].textContent).toContain('COMANDA MOSTRADOR');
+    expect(paginas[2].textContent).toContain('COMANDA COCINA');
     expect(screen.getByText('Impreso')).toBeInTheDocument();
   });
 
-  it('en pedido a domicilio contra entrega imprime los 3 tickets en 1 clic: Entrega -> Comanda Cocina -> Comanda Mostrador (sin marca REIMPRESIÓN)', async () => {
+  it('en pedido a domicilio contra entrega imprime los 3 tickets en 1 clic: Entrega -> Comanda Mostrador -> Comanda Cocina (sin marca REIMPRESIÓN)', async () => {
     const user = userEvent.setup();
     const capturasEnPrint: string[][] = [];
 
@@ -155,8 +155,8 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Cocina -> Comanda Most
 
     expect(capturasEnPrint[0]).toEqual([
       'ticket-entrega',
-      'comanda-cocina',
       'comanda-mostrador',
+      'comanda-cocina',
     ]);
     expect(document.body.querySelector('.print-only-root')?.textContent).not.toContain('REIMPRESIÓN');
     expect(document.body.querySelector('.print-only-root [data-ticket-tipo="comanda-mostrador"]')?.textContent)
@@ -266,7 +266,7 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Cocina -> Comanda Most
       { nombre: 'POS-80 Caja USB', puerto: 'USB001', predeterminada: true, enRed: false },
     ]);
     const spyImprimir = vi.spyOn(printAgentService, 'imprimirTicket').mockResolvedValue();
-    const spyWindowPrint = vi.spyOn(window, 'print').mockImplementation(() => {});
+    const spyWindowPrint = vi.spyOn(window, 'print').mockImplementation(() => { });
 
     render(
       <PrintTicketsModal

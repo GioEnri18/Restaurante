@@ -339,10 +339,10 @@ function renderEntregaContenido(ticket: TicketImprimibleModel) {
 
 /**
  * Modal de vista previa e impresión térmica 80mm en un solo clic:
- * 1. Factura del cliente (corte)
- * 2. Comanda de cocina (corte)
- * 3. Comanda de mostrador (corte)
- * 4. Ticket de entrega (solo domicilio)
+ * 1. Factura del cliente (o Ticket de entrega) (corte)
+ * 2. Comanda de mostrador (corte)
+ * 3. Comanda de cocina (corte)
+ * 4. Ticket de entrega (cuando acompaña a factura en domicilio prepagado)
  */
 export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   ticket,
@@ -433,18 +433,18 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
         contenido: renderEntregaContenido(ticket),
       });
     }
-    if (mostrarComandaCocina) {
-      hojasOrdenadas.push({
-        key: 'comanda-cocina',
-        etiqueta: `${hojasOrdenadas.length + 1} · Comanda Cocina`,
-        contenido: renderComandaContenido(ticket, 'COMANDA COCINA', esReimpresionComanda),
-      });
-    }
     if (mostrarComandaMostrador) {
       hojasOrdenadas.push({
         key: 'comanda-mostrador',
         etiqueta: `${hojasOrdenadas.length + 1} · Comanda Mostrador`,
         contenido: renderComandaContenido(ticket, 'COMANDA MOSTRADOR', false),
+      });
+    }
+    if (mostrarComandaCocina) {
+      hojasOrdenadas.push({
+        key: 'comanda-cocina',
+        etiqueta: `${hojasOrdenadas.length + 1} · Comanda Cocina`,
+        contenido: renderComandaContenido(ticket, 'COMANDA COCINA', esReimpresionComanda),
       });
     }
     if (includeFactura && mostrarEntrega) {
@@ -502,7 +502,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
             },
           });
         } else {
-          // Una sola impresora asignada: envía 1. Factura/Entrega -> 2. Comanda Cocina -> 3. Comanda Mostrador en un solo envío con 3 cortes
+          // Una sola impresora asignada: envía 1. Factura/Entrega -> 2. Comanda Mostrador -> 3. Comanda Cocina en un solo envío con 3 cortes
           const targetUnico =
             (soloComandaCocina && targetCocina) ||
             targetCaja ||

@@ -342,6 +342,10 @@ export const VentasPage: React.FC = () => {
         canOpenCaja={canOpenCaja}
         ultimoTicket={ultimoTicket}
         selectedCat={selectedCat}
+        tipoServicio={tipoServicio}
+        habilitarMesas={habilitarMesas}
+        habilitarDelivery={habilitarDelivery}
+        onSetTipoServicio={setTipoServicio}
         onReimprimirUltimo={setTicketImprimir}
         onToggleEspecial={() => {
           if (selectedCat === 'ESPECIAL') {
@@ -400,7 +404,6 @@ export const VentasPage: React.FC = () => {
           canOpenCaja={canOpenCaja}
           cajaAbierta={Boolean(menu?.cajaAbierta)}
           faltantes={faltantesPedido}
-          onSetTipoServicio={setTipoServicio}
           onSetMesaId={setMesaId}
           onSetNombreTurno={setNombreTurno}
           onUpdateQty={cambiarCantidadLinea}
@@ -433,7 +436,6 @@ export const VentasPage: React.FC = () => {
         canOpenCaja={canOpenCaja}
         cajaAbierta={Boolean(menu?.cajaAbierta)}
         faltantes={faltantesPedido}
-        onSetTipoServicio={setTipoServicio}
         onSetMesaId={setMesaId}
         onSetNombreTurno={setNombreTurno}
         onUpdateQty={cambiarCantidadLinea}
