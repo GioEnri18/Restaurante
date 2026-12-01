@@ -236,7 +236,13 @@ router.put(
 // --- Clientes y direcciones ---
 router.get(
   '/clientes',
-  requirePermission('domicilios:configurar'),
+  (req, res, next) => {
+    const puedeConsultar = ['ADMIN', 'CAJERO'].includes(req.user.rolCodigo);
+    const comprobar = puedeConsultar
+      ? requirePermission('domicilios:configurar', 'domicilios:ver')
+      : requirePermission('domicilios:configurar');
+    return comprobar(req, res, next);
+  },
   validate(listarClientesQuerySchema, 'query'),
   DomiciliosController.listarClientes,
 );

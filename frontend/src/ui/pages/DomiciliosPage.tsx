@@ -96,6 +96,7 @@ export const DomiciliosPage: React.FC = () => {
   const canAnularFacturaDirecto = can('facturas:anular');
   const rolCodigo = usuario?.rol.codigo ?? '';
   const puedeVerMotoristas = ['ADMIN', 'CAJERO'].includes(rolCodigo) && canVerTodos;
+  const puedeConsultarCatalogos = canConfigurar || puedeVerMotoristas;
   const esRepartidor = rolCodigo === 'REPARTIDOR';
   const verEntregados = esRepartidor && searchParams.get('vista') === 'entregados';
   const verDisponibles = esRepartidor && !verEntregados;
@@ -105,7 +106,7 @@ export const DomiciliosPage: React.FC = () => {
 
   const tabParam = searchParams.get('tab');
   const tab = (puedeVerMotoristas && tabParam === 'motoristas') ||
-    (canConfigurar && (tabParam === 'zonas' || tabParam === 'clientes')) ? tabParam : 'pedidos';
+    (puedeConsultarCatalogos && (tabParam === 'zonas' || tabParam === 'clientes')) ? tabParam : 'pedidos';
   const [estadoFiltro, setEstadoFiltro] = useState<EstadoPedidoDomicilio | ''>('');
   const [modalidadFiltro, setModalidadFiltro] = useState<ModalidadPagoDomicilio | ''>('');
   const [tipoEntregaFiltro, setTipoEntregaFiltro] = useState<TipoEntregaPedido | ''>('');
@@ -413,7 +414,7 @@ export const DomiciliosPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(canConfigurar || puedeVerMotoristas) && !esVistaRepartidor && (
+          {puedeConsultarCatalogos && !esVistaRepartidor && (
             <div className="flex flex-wrap rounded-xl bg-slate-100 p-1">
               <button
                 type="button"
@@ -424,7 +425,7 @@ export const DomiciliosPage: React.FC = () => {
               >
                 Tablero de pedidos
               </button>
-              {canConfigurar && <button
+              <button
                 type="button"
                 onClick={() => setSearchParams({ tab: 'zonas' })}
                 className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
@@ -432,8 +433,8 @@ export const DomiciliosPage: React.FC = () => {
                 }`}
               >
                 Zonas de entrega
-              </button>}
-              {canConfigurar && <button
+              </button>
+              <button
                 type="button"
                 onClick={() => setSearchParams({ tab: 'clientes' })}
                 className={`min-h-[40px] rounded-lg px-3.5 text-xs font-extrabold transition ${
@@ -441,7 +442,7 @@ export const DomiciliosPage: React.FC = () => {
                 }`}
               >
                 Clientes web
-              </button>}
+              </button>
               {puedeVerMotoristas && (
                 <button
                   type="button"
@@ -483,10 +484,10 @@ export const DomiciliosPage: React.FC = () => {
       {error && <Alert type="error" message={error} />}
       {feedback && <Alert type="success" message={feedback} />}
 
-      {tab === 'zonas' && canConfigurar ? (
-        <ZonasEntregaPanel onZonasActualizadas={() => void cargarCatalogos()} />
-      ) : tab === 'clientes' && canConfigurar ? (
-        <ClientesWebPanel />
+      {tab === 'zonas' && puedeConsultarCatalogos ? (
+        <ZonasEntregaPanel puedeEditar={canConfigurar} onZonasActualizadas={() => void cargarCatalogos()} />
+      ) : tab === 'clientes' && puedeConsultarCatalogos ? (
+        <ClientesWebPanel puedeEditar={canConfigurar} />
       ) : tab === 'motoristas' && puedeVerMotoristas ? (
         <MotoristasPanel />
       ) : (

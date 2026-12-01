@@ -377,6 +377,15 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     const sinTomarCaja = await api('GET', '/domicilios/pedidos/disponibles?limit=15', cajero.jwt);
     assert.equal(sinTomarCaja.status, 200);
     assert.equal(sinTomarCaja.body.data.find((p) => p.id === pedido.id)?.estado, EstadoPedidoDomicilio.NUEVO);
+    assert.equal((await api('GET', '/domicilios/zonas', cajero.jwt)).status, 200);
+    const clientesCaja = await api('GET', '/domicilios/clientes?search=Carlos', cajero.jwt);
+    assert.equal(clientesCaja.status, 200);
+    assert.ok(clientesCaja.body.data.some((c) => c.id === pedido.clienteId));
+    assert.equal((await api('GET', '/domicilios/clientes', repartidor1.jwt)).status, 403);
+    assert.equal((await api('POST', '/domicilios/zonas', cajero.jwt, {})).status, 403);
+    assert.equal((await api('PATCH', `/domicilios/clientes/${pedido.clienteId}/bloqueo-web`, cajero.jwt, {
+      bloqueado: true, motivo: 'Prueba del permiso de edición',
+    })).status, 403);
     const cajaAntesFactura = await CajaService.obtenerCajaActual(sucursal.id, false);
 
     // 2. CHEF pasa NUEVO -> EN_PREPARACION -> LISTO y sincroniza comanda (LISTA)
