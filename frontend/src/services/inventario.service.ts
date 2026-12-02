@@ -92,7 +92,22 @@ export interface BalanceIngrediente {
   costoMerma: number;
 }
 
+interface BalanceExistencia {
+  id: number;
+  nombre: string;
+  codigo: string;
+  stockActualOz: number;
+  ozPorUnidad: number | null;
+  cantidadRegistradaOz: number;
+  descontadoOz: number;
+}
+
 export const inventarioService = {
+  async balanceExistencias(page: number, search: string, signal: AbortSignal) {
+    const qs = buildQueryString({ page, search: search || undefined });
+    const res = await httpClient.get<BalanceExistencia[]>(`/inventario/balance-existencias${qs}`, { signal });
+    return { items: res.data, meta: res.meta ?? { page: 1, limit: 15, total: 0, totalPages: 1 } };
+  },
   async balanceIngredientes(page: number, search: string, fechaDesde: string, fechaHasta: string, signal: AbortSignal) {
     const qs = buildQueryString({ page, search: search || undefined, fechaDesde, fechaHasta });
     const res = await httpClient.get<BalanceIngrediente[]>(`/inventario/balance-ingredientes${qs}`, { signal });

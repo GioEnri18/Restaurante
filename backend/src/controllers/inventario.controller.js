@@ -1,8 +1,17 @@
 const { TipoMovimientoInventario } = require('../models');
 const { InventarioService } = require('../services/inventario.service');
-const { resumenIngrediente, balanceIngredientes } = require('../services/inventario-resumen.service');
+const { resumenIngrediente, balanceIngredientes, balanceExistencias } = require('../services/inventario-resumen.service');
 const { MermasService } = require('../services/mermas.service');
 class InventarioController {
+    static async balanceExistencias(req, res, next) {
+        try {
+            const { items, meta } = await balanceExistencias(req.user.sucursalId, req.query);
+            res.json({ ok: true, data: items, meta });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
     static async balanceIngredientes(req, res, next) {
         try {
             const { items, meta } = await balanceIngredientes(req.user.sucursalId, req.query);

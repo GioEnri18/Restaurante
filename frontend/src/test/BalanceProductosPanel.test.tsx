@@ -1,35 +1,36 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { inventarioAdapter } from '../adapters/inventario.adapter';
 import { inventarioService } from '../services/inventario.service';
 import { BalanceProductosPanel } from '../ui/components/inventario/BalanceProductosPanel';
 
-it('compara el conteo físico con el saldo registrado en onzas o piezas', async () => {
-  const listar = vi.spyOn(inventarioService, 'listarExistencias').mockResolvedValue({
+it('muestra existencias, cantidades registradas y descuentos sin ingresar un conteo', async () => {
+  const balance = vi.spyOn(inventarioService, 'balanceExistencias').mockResolvedValue({
     items: [
-      inventarioAdapter.fromIngredienteJson({ id: 1, nombre: 'Arroz', stockActualOz: 12 }),
-      inventarioAdapter.fromIngredienteJson({ id: 2, nombre: 'Alitas', stockActualOz: -4, ozPorUnidad: 2 }),
+      { id: 1, nombre: 'Arroz', codigo: 'AR', stockActualOz: 12, ozPorUnidad: null, cantidadRegistradaOz: 16, descontadoOz: 4 },
+      { id: 2, nombre: 'Alitas', codigo: 'AL', stockActualOz: -4, ozPorUnidad: 2, cantidadRegistradaOz: 8, descontadoOz: 12 },
     ],
     meta: { page: 1, limit: 15, total: 2, totalPages: 1 },
   });
 
   try {
     render(<BalanceProductosPanel />);
-    const arroz = await screen.findByRole('textbox', { name: 'Conteo físico de Arroz en oz' });
+    const arroz = await screen.findByRole('row', { name: /Arroz/ });
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent))
       .toEqual(['Producto', 'Existencia', 'Producto físico', 'Diferencia']);
-    const alitas = screen.getByRole('textbox', { name: 'Conteo físico de Alitas en piezas' });
+    const [stock, registrado, diferencia] = within(arroz).getAllByRole('cell');
+    expect(stock).toHaveTextContent('12 oz');
+    expect(registrado).toHaveTextContent('16 oz');
+    expect(registrado).toHaveTextContent('1 lb');
+    expect(diferencia).toHaveTextContent('4 oz');
+    expect(within(arroz).queryByText(/piezas/)).toBeNull();
 
-    fireEvent.change(arroz, { target: { value: '10,5' } });
-    expect(within(screen.getByRole('row', { name: /Arroz/ })).getByText('-1.5 oz')).toBeInTheDocument();
-
-    fireEvent.change(alitas, { target: { value: '0' } });
-    expect(within(screen.getByRole('row', { name: /Alitas/ })).getByText('+2 piezas')).toBeInTheDocument();
-
-    fireEvent.change(alitas, { target: { value: '-3' } });
-    expect(alitas).toHaveAttribute('aria-invalid', 'true');
-    expect(within(screen.getByRole('row', { name: /Alitas/ })).getByText('—')).toBeInTheDocument();
+    const alitas = screen.getByRole('row', { name: /Alitas/ });
+    const [stockAlitas, registradoAlitas, diferenciaAlitas] = within(alitas).getAllByRole('cell');
+    expect(stockAlitas).toHaveTextContent('-2 piezas aprox.');
+    expect(registradoAlitas).toHaveTextContent('4 piezas aprox.');
+    expect(diferenciaAlitas).toHaveTextContent('6 piezas aprox.');
+    expect(screen.queryByRole('textbox')).toBeNull();
   } finally {
-    listar.mockRestore();
+    balance.mockRestore();
   }
 });

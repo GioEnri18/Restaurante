@@ -215,4 +215,37 @@ async function balanceIngredientes(sucursalId, filtros) {
   return { items: resultado.items, meta: buildPaginationMeta(resultado.total, page, limit) };
 }
 
-module.exports = { resumenIngrediente, balanceIngredientes };
+async function balanceExistencias(sucursalId, filtros) {
+  const { page, limit, skip } = parsePagination(filtros.page, 15, 15);
+  const [resultado] = await sequelize.query(`
+    WITH filtrados AS (
+      SELECT id, nombre, codigo, stock_actual_oz, oz_por_unidad
+      FROM ingredientes
+      WHERE sucursal_id = :sucursalId AND activo
+        AND (nombre ILIKE :busqueda OR codigo ILIKE :busqueda)
+    ), pagina AS (
+      SELECT * FROM filtrados ORDER BY nombre, id LIMIT :limit OFFSET :skip
+    ), balance AS (
+      SELECT i.id, i.nombre, i.codigo, i.stock_actual_oz AS "stockActualOz", i.oz_por_unidad AS "ozPorUnidad",
+        i.stock_actual_oz + k.descontado AS "cantidadRegistradaOz",
+        k.descontado AS "descontadoOz"
+      FROM pagina i
+      CROSS JOIN LATERAL (
+        SELECT COALESCE(SUM(-m.cantidad_oz), 0) AS descontado
+        FROM inventario_movimientos m
+        WHERE m.sucursal_id = :sucursalId AND m.ingrediente_id = i.id
+          AND (m.tipo IN ('SALIDA_VENTA', 'SALIDA_MERMA', 'REVERSION_ANULACION')
+            OR (m.tipo = 'AJUSTE_MANUAL' AND m.cantidad_oz < 0))
+      ) k
+    )
+    SELECT COALESCE(json_agg(balance ORDER BY nombre, id), '[]'::json) AS items,
+      (SELECT COUNT(*) FROM filtrados)::int AS total
+    FROM balance
+  `, {
+    type: QueryTypes.SELECT,
+    replacements: { sucursalId, limit, skip, busqueda: filtros.search ? patronContiene(filtros.search) : '%' },
+  });
+  return { items: resultado.items, meta: buildPaginationMeta(resultado.total, page, limit) };
+}
+
+module.exports = { resumenIngrediente, balanceIngredientes, balanceExistencias };

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
+import { env } from '../../../config/env';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { isAbortError } from '../../../services/httpClient';
 import { inventarioService } from '../../../services/inventario.service';
@@ -9,19 +10,30 @@ import { Pagination } from '../common/Pagination';
 const peso = new Intl.NumberFormat('es-GT', { maximumFractionDigits: 4 });
 const piezas = new Intl.NumberFormat('es-GT', { maximumFractionDigits: 2 });
 
+function CantidadInventario({ oz, ozPorUnidad }: { oz: number; ozPorUnidad: number | null }) {
+  return (
+    <td className="whitespace-nowrap">
+      <strong>{peso.format(oz)} oz</strong>
+      <div className="text-xs text-slate-600">
+        {peso.format(oz / env.OZ_PER_LB)} lb
+        {ozPorUnidad && ozPorUnidad > 0 ? ` · ${piezas.format(oz / ozPorUnidad)} piezas aprox.` : ''}
+      </div>
+    </td>
+  );
+}
+
 export function BalanceProductosPanel() {
   const [busqueda, setBusqueda] = useState('');
   const filtro = useDebouncedValue(busqueda.trim(), 300);
   const [pagina, setPagina] = useState(1);
-  const [conteos, setConteos] = useState<Record<number, string>>({});
-  const [resultado, setResultado] = useState<Awaited<ReturnType<typeof inventarioService.listarExistencias>>>();
+  const [resultado, setResultado] = useState<Awaited<ReturnType<typeof inventarioService.balanceExistencias>>>();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const ctl = new AbortController();
     setResultado(undefined);
     setError(null);
-    void inventarioService.listarExistencias(pagina, filtro, false, ctl.signal)
+    void inventarioService.balanceExistencias(pagina, filtro, ctl.signal)
       .then((datos) => {
         if (!ctl.signal.aborted) setResultado(datos);
       })
@@ -37,8 +49,8 @@ export function BalanceProductosPanel() {
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="text-lg font-extrabold text-slate-900">Balance por producto</h2>
       <p className="text-sm text-slate-600">
-        La existencia ya incluye compras, ventas, mermas y ajustes. La diferencia es el conteo físico menos ese saldo.
-        Los conteos se conservan mientras estés en esta vista.
+        Producto físico es la cantidad registrada antes de salidas. Diferencia suma ventas, mermas y ajustes de salida,
+        menos lo reintegrado por anulaciones.
       </p>
       <label className="relative block max-w-lg">
         <span className="sr-only">Buscar producto</span>
@@ -60,41 +72,16 @@ export function BalanceProductosPanel() {
                   <th key={texto} scope="col">{texto}</th>)}
               </tr></thead>
               <tbody>
-                {resultado.items.map((producto) => {
-                  const ozPorPieza = producto.ozPorUnidad ?? 0;
-                  const porPiezas = ozPorPieza > 0;
-                  const unidad = porPiezas ? 'piezas' : 'oz';
-                  const formato = porPiezas ? piezas : peso;
-                  const decimales = porPiezas ? 2 : 4;
-                  const saldo = Number((porPiezas ? producto.stockActualOz / ozPorPieza : producto.stockActualOz).toFixed(decimales));
-                  const conteo = conteos[producto.id] ?? '';
-                  const numero = conteo.replace(',', '.');
-                  const valido = /^\d+(?:\.\d{0,4})?$/.test(numero) && Number.isFinite(Number(numero));
-                  const diferencia = valido ? Number((Number(numero) - saldo).toFixed(decimales)) : null;
-
-                  return (
+                {resultado.items.map((producto) => (
                     <tr key={producto.id} className="border-t border-slate-100">
                       <th scope="row" className="font-bold text-slate-900">{producto.nombre}
                         <span className="block text-xs font-normal text-slate-500">{producto.codigo}</span>
                       </th>
-                      <td className="whitespace-nowrap font-semibold">{formato.format(saldo)} {unidad}{porPiezas ? ' aprox.' : ''}</td>
-                      <td>
-                        <input type="text" inputMode="decimal" maxLength={14} value={conteo}
-                          aria-label={`Conteo físico de ${producto.nombre} en ${unidad}`}
-                          aria-invalid={Boolean(conteo && !valido)}
-                          placeholder={unidad}
-                          className="min-h-10 w-24 rounded-lg border border-slate-300 px-2 text-sm aria-invalid:border-rose-600"
-                          onChange={(event) => {
-                            const valor = event.target.value;
-                            setConteos((prev) => ({ ...prev, [producto.id]: valor }));
-                          }} />
-                      </td>
-                      <td className="whitespace-nowrap font-semibold">
-                        {diferencia === null ? '—' : `${diferencia > 0 ? '+' : ''}${formato.format(diferencia || 0)} ${unidad}`}
-                      </td>
+                      <CantidadInventario oz={producto.stockActualOz} ozPorUnidad={producto.ozPorUnidad} />
+                      <CantidadInventario oz={producto.cantidadRegistradaOz} ozPorUnidad={producto.ozPorUnidad} />
+                      <CantidadInventario oz={producto.descontadoOz} ozPorUnidad={producto.ozPorUnidad} />
                     </tr>
-                  );
-                })}
+                ))}
               </tbody>
             </table>
           </div>

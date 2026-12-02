@@ -739,6 +739,11 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     const segundaMerma = await Merma.findOne({ where: { pedidoDomicilioId: segundo.pedido.id } });
     assert.equal(Number(segundaMerma.cantidadOz), 8);
     assert.equal(Number((await Ingrediente.findByPk(ingredienteEscaso.id)).stockActualOz), stockAntesPrep - 16);
+    const balanceDeficit = await api('GET', '/inventario/balance-existencias?search=MERMA-QA&page=1', admin.jwt);
+    assert.equal(balanceDeficit.status, 200);
+    assert.equal(balanceDeficit.body.data[0].cantidadRegistradaOz, 2);
+    assert.equal(balanceDeficit.body.data[0].descontadoOz, 16);
+    assert.equal(balanceDeficit.body.data[0].stockActualOz, -14);
   });
 
   it('permite pedidos desde menú público sin login (Para llevar), seguimiento sin PII, confirmación en POS y liquidación LLEVAR', async () => {
@@ -959,6 +964,19 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(cancelacion.body.data.mermaGenerada, false);
     const saldoFinal = await api('GET', '/inventario/ingredientes?search=AG-QA&page=1', admin.jwt);
     assert.equal(saldoFinal.body.data[0].stockActualOz, 20 + 16 + 8 - 8 - 4 + 2 + 8);
+    const salida = await api('POST', `/inventario/ingredientes/${aguacate.id}/ajustar`, admin.jwt, {
+      tipoAjuste: 'SALIDA', cantidad: 1, unidad: 'oz', motivo: 'Ajuste de salida al contar',
+    });
+    assert.equal(salida.status, 200);
+    const rutaExistencias = '/inventario/balance-existencias?search=AG-QA&page=1';
+    const acumulado = await api('GET', rutaExistencias, admin.jwt);
+    assert.equal(acumulado.status, 200);
+    assert.equal(acumulado.body.meta.total, 1);
+    const producto = acumulado.body.data[0];
+    assert.equal(producto.cantidadRegistradaOz, 20 + 16 + 8 + 2);
+    assert.equal(producto.descontadoOz, 8 + 4 + 1 - 8);
+    assert.equal(producto.stockActualOz, producto.cantidadRegistradaOz - producto.descontadoOz);
+    assert.equal((await api('GET', rutaExistencias, repartidor1.jwt)).status, 403);
   });
 
   it('registra libras y onzas con piezas, descuenta la porción y limita el historial de Caja al día propio', async () => {
