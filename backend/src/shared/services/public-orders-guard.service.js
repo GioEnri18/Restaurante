@@ -387,12 +387,9 @@ async function validarLimitesDbPedidoPublico({
 
 module.exports = {
   MENSAJE_RECHAZO_ANTI_ABUSO,
-  MENSAJE_RECHAZO_CAPTCHA,
   normalizarDireccion,
-  hashCortoSinPii,
   claveAdvisoryLockPublico,
   adquirirBloqueosLimitesPublicos,
-  registrarRechazoAntiAbuso,
   obtenerMetricasRechazosPublicos,
   reiniciarMetricasRechazosPublicos,
   validarProteccionesPreviasPublicas,

@@ -838,47 +838,68 @@ export const DomiciliosPage: React.FC = () => {
               ) : disponibles.length === 0 ? (
                 <EmptyState
                   icon={Bike}
-                  title="No hay pedidos disponibles ahora"
-                  description="Cuando cocina marque un pedido a domicilio como Listo, aparecerá aquí para que lo puedas tomar."
+                  title="No hay pedidos pendientes ni en cocina"
+                  description="Cuando caja envíe un pedido a domicilio a cocina o quede Listo, aparecerá aquí para que sepas que viene en camino."
                 />
               ) : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  {disponibles.map((pedido) => (
-                    <article
-                      key={pedido.id}
-                      className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 border-l-4 border-l-teal-500 bg-white p-4 shadow-sm"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
-                            Listo para recoger
-                          </span>
-                          <h2 className="text-lg font-black text-slate-900">{pedido.numeroPedido}</h2>
-                          <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
-                            <MapPin className="h-4 w-4 shrink-0 text-teal-600" aria-hidden="true" />
-                            {pedido.zonaNombre}
-                          </p>
-                          <p className="flex items-center gap-1 text-xs text-slate-500">
-                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                            {formatDateTime(pedido.createdAt)}
+                  {disponibles.map((pedido) => {
+                    const estaListo = pedido.estado === 'LISTO';
+                    return (
+                      <article
+                        key={pedido.id}
+                        className={`flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 border-l-4 ${
+                          estaListo ? 'border-l-teal-500' : 'border-l-amber-400'
+                        } bg-white p-4 shadow-sm`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="space-y-1">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                estaListo
+                                  ? 'bg-teal-50 text-teal-800'
+                                  : 'bg-amber-100 text-amber-900'
+                              }`}
+                            >
+                              {estaListo ? 'Listo para recoger' : 'En cocina · Preparando'}
+                            </span>
+                            <h2 className="text-lg font-black text-slate-900">{pedido.numeroPedido}</h2>
+                            <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+                              <MapPin
+                                className={`h-4 w-4 shrink-0 ${estaListo ? 'text-teal-600' : 'text-amber-600'}`}
+                                aria-hidden="true"
+                              />
+                              {pedido.zonaNombre}
+                            </p>
+                            <p className="flex items-center gap-1 text-xs text-slate-500">
+                              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                              {formatDateTime(pedido.createdAt)}
+                            </p>
+                          </div>
+                          <p className="text-right text-xl font-black text-brand-700">
+                            {formatCurrency(pedido.total)}
                           </p>
                         </div>
-                        <p className="text-right text-xl font-black text-brand-700">
-                          {formatCurrency(pedido.total)}
-                        </p>
-                      </div>
 
-                      <button
-                        type="button"
-                        disabled={procesandoId !== null}
-                        onClick={() => void gestionarComoRepartidor(pedido.id, 'tomar')}
-                        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
-                      >
-                        <Truck className="h-4 w-4" aria-hidden="true" />
-                        Aceptar y salir en ruta
-                      </button>
-                    </article>
-                  ))}
+                        {estaListo ? (
+                          <button
+                            type="button"
+                            disabled={procesandoId !== null}
+                            onClick={() => void gestionarComoRepartidor(pedido.id, 'tomar')}
+                            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
+                          >
+                            <Truck className="h-4 w-4" aria-hidden="true" />
+                            Aceptar y salir en ruta
+                          </button>
+                        ) : (
+                          <div className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-bold text-amber-900">
+                            <ChefHat className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            En preparación · Espera a que cocina lo marque listo
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
                 </div>
               )}
               {disponiblesMeta.totalPages > 1 && (

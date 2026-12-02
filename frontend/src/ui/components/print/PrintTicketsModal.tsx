@@ -168,7 +168,7 @@ function renderFacturaContenido(ticket: TicketImprimibleModel) {
 
 function renderComandaContenido(
   ticket: TicketImprimibleModel,
-  titulo: 'COMANDA COCINA' | 'COMANDA CAJA',
+  titulo: 'COMANDA COCINA' | 'COMANDA MOSTRADOR',
   esReimpresion: boolean,
 ) {
   if (!ticket.comanda) return null;
@@ -179,7 +179,7 @@ function renderComandaContenido(
         <p className="text-base font-black tracking-wide">{titulo}</p>
         <p className="mt-0.5 text-sm font-bold">{ticket.comanda.numeroComanda}</p>
         {esReimpresion && <p className="text-xs font-bold">REIMPRESIÓN</p>}
-        {titulo === 'COMANDA CAJA' && ticket.entrega?.modalidadPago === 'CONTRA_ENTREGA' && (
+        {titulo === 'COMANDA MOSTRADOR' && ticket.entrega?.modalidadPago === 'CONTRA_ENTREGA' && (
           <p className="mt-1 text-xs font-black">PENDIENTE DE PAGO</p>
         )}
         <p className="mt-1 text-sm font-bold uppercase">
@@ -341,9 +341,9 @@ function renderEntregaContenido(ticket: TicketImprimibleModel) {
 /**
  * Modal de vista previa e impresión térmica 80mm en un solo clic:
  * 1. Factura del cliente (o Ticket de entrega) (corte)
- * 2. Comanda Caja (corte)
- * 3. Comanda Cocina (corte)
- * 4. Ticket de entrega (cuando acompaña a factura en domicilio)
+ * 2. Comanda Mostrador (corte)
+ * 3. Ticket de entrega (si acompaña a factura en domicilio) (corte)
+ * 4. Comanda Cocina — SIEMPRE DE ÚLTIMO (corte)
  */
 export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   ticket,
@@ -438,15 +438,8 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
     if (mostrarComandaMostrador) {
       hojasOrdenadas.push({
         key: 'comanda-mostrador',
-        etiqueta: `${hojasOrdenadas.length + 1} · Comanda Caja`,
-        contenido: renderComandaContenido(ticket, 'COMANDA CAJA', false),
-      });
-    }
-    if (mostrarComandaCocina) {
-      hojasOrdenadas.push({
-        key: 'comanda-cocina',
-        etiqueta: `${hojasOrdenadas.length + 1} · Comanda Cocina`,
-        contenido: renderComandaContenido(ticket, 'COMANDA COCINA', esReimpresionComanda),
+        etiqueta: `${hojasOrdenadas.length + 1} · Comanda Mostrador`,
+        contenido: renderComandaContenido(ticket, 'COMANDA MOSTRADOR', false),
       });
     }
     if (includeFactura && mostrarEntrega) {
@@ -454,6 +447,13 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
         key: 'ticket-entrega',
         etiqueta: `${hojasOrdenadas.length + 1} · Ticket de entrega`,
         contenido: renderEntregaContenido(ticket),
+      });
+    }
+    if (mostrarComandaCocina) {
+      hojasOrdenadas.push({
+        key: 'comanda-cocina',
+        etiqueta: `${hojasOrdenadas.length + 1} · Comanda Cocina`,
+        contenido: renderComandaContenido(ticket, 'COMANDA COCINA', esReimpresionComanda),
       });
     }
   }
@@ -475,17 +475,22 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
           !ticket.venta.pendienteCobro &&
           (!configImpresoras.abrirGavetaSoloEfectivo || ticket.venta.metodoPago === 'EFECTIVO');
 
-        // Si las 2 impresoras son distintas y existen ambas, enruta Cocina a su impresora y el resto a Caja con 1 solo clic
-        const dosImpresorasDistintas =
-          Boolean(targetCaja && targetCocina) &&
-          !sonDestinosIguales(targetCaja, targetCocina) &&
-          mostrarComandaCocina &&
-          (includeFactura || mostrarComandaMostrador || mostrarEntrega);
+        const hayHojasPreviasACocina =
+          includeFactura || mostrarComandaMostrador || mostrarEntrega;
 
-        if (dosImpresorasDistintas && targetCaja && targetCocina) {
+        if (mostrarComandaCocina && hayHojasPreviasACocina) {
+          // Siempre enviamos primero Factura -> Comanda Mostrador (y Entrega si aplica)
+          // y de último Comanda Cocina en un envío separado: así se garantiza el orden exacto
+          // tanto con 2 impresoras como con 1 sola impresora (incluso con print-agent previo).
+          const destinoCaja = targetCaja || targetCocina!;
+          const destinoCocina =
+            targetCaja && targetCocina && !sonDestinosIguales(targetCaja, targetCocina)
+              ? targetCocina
+              : destinoCaja;
+
           await printAgentService.imprimirTicket({
             destino: 'PAQUETE',
-            target: targetCaja,
+            target: destinoCaja,
             ticket,
             opciones: {
               incluirFactura: includeFactura,
@@ -495,9 +500,9 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
               abrirGaveta: debeAbrirGaveta,
             },
           });
-            await printAgentService.imprimirTicket({
+          await printAgentService.imprimirTicket({
             destino: 'COCINA',
-            target: targetCocina,
+            target: destinoCocina,
             ticket,
             opciones: {
               esReimpresion: esReimpresionComanda,
@@ -505,7 +510,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
             },
           });
         } else {
-          // Una sola impresora asignada: envía 1. Factura/Entrega -> 2. Comanda Mostrador -> 3. Comanda Cocina en un solo envío con 3 cortes
+          // Ticket único (solo factura, solo entrega o solo comanda de cocina)
           const targetUnico =
             (soloComandaCocina && targetCocina) ||
             targetCaja ||

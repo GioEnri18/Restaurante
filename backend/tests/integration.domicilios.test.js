@@ -408,6 +408,15 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(await CajaMovimiento.count({ where: { ventaId: facturaInicial.ventaId } }), 0);
     assert.equal((await CajaService.obtenerCajaActual(sucursal.id, false)).montoEsperadoEfectivo, cajaAntesFactura.montoEsperadoEfectivo);
     assert.equal(Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz), stockAntes - 8);
+    // Al pasar a EN_PREPARACION ya aparece al motorista en /disponibles para que espere, pero aún no se puede tomar (409)
+    const enCocinaRep = await api('GET', '/domicilios/pedidos/disponibles', repartidor1.jwt);
+    assert.equal(enCocinaRep.status, 200);
+    const pedidoEnCocina = enCocinaRep.body.data.find((p) => p.id === pedido.id);
+    assert.equal(pedidoEnCocina?.estado, EstadoPedidoDomicilio.EN_PREPARACION);
+    assert.equal('clienteTelefono' in pedidoEnCocina, false);
+    const tomaAntesDeListo = await api('POST', `/domicilios/pedidos/${pedido.id}/tomar`, repartidor1.jwt);
+    assert.equal(tomaAntesDeListo.status, 409);
+
     const rListo = await api('PATCH', `/domicilios/pedidos/${pedido.id}/estado`, chef.jwt, {
       estadoNuevo: EstadoPedidoDomicilio.LISTO,
     });

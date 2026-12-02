@@ -337,7 +337,7 @@ function generarEscPosComanda(ticket, opciones = {}) {
   if (esReimpresion) {
     chunks.push(linea('*** REIMPRESIÓN ***'));
   }
-  if (titulo === 'COMANDA CAJA' && ticket.entrega?.modalidadPago === 'CONTRA_ENTREGA') {
+  if (titulo === 'COMANDA MOSTRADOR' && ticket.entrega?.modalidadPago === 'CONTRA_ENTREGA') {
     chunks.push(linea('PENDIENTE DE PAGO'));
   }
   const servicio = comanda.tipoServicio === 'MOSTRADOR' ? 'EN MOSTRADOR' : comanda.tipoServicio;
@@ -398,15 +398,15 @@ function generarEscPosComandaCocina(ticket, opciones = {}) {
 }
 
 function generarEscPosComandaMostrador(ticket, opciones = {}) {
-  return generarEscPosComanda(ticket, { ...opciones, titulo: 'COMANDA CAJA' });
+  return generarEscPosComanda(ticket, { ...opciones, titulo: 'COMANDA MOSTRADOR' });
 }
 
 /**
  * Paquete completo en un solo envío (con corte automático tras cada hoja):
  * 1. Factura del cliente (abre gaveta si aplica) o Ticket de entrega -> corte
- * 2. Comanda Caja -> corte
- * 3. Comanda Cocina -> corte
- * 4. Ticket de Entrega (solo si acompaña a factura en domicilio) -> corte
+ * 2. Comanda Mostrador -> corte
+ * 3. Ticket de Entrega (si acompaña a factura en domicilio) -> corte
+ * 4. Comanda Cocina (siempre de último) -> corte
  */
 function generarEscPosPaquete(ticket, opciones = {}) {
   const partes = [];
@@ -433,6 +433,9 @@ function generarEscPosPaquete(ticket, opciones = {}) {
       }),
     );
   }
+  if (incluirFactura && incluirEntrega) {
+    partes.push(generarEscPosEntrega(ticket, { columnas: opciones.columnas }));
+  }
   if (incluirComandaCocina) {
     partes.push(
       generarEscPosComandaCocina(ticket, {
@@ -440,9 +443,6 @@ function generarEscPosPaquete(ticket, opciones = {}) {
         esReimpresion: Boolean(opciones.esReimpresion),
       }),
     );
-  }
-  if (incluirFactura && incluirEntrega) {
-    partes.push(generarEscPosEntrega(ticket, { columnas: opciones.columnas }));
   }
   if (partes.length === 0) {
     throw new Error('No hay tickets seleccionados para imprimir en el paquete.');

@@ -1001,12 +1001,18 @@ class DomiciliosService {
       where: {
         sucursalId: user.sucursalId,
         tipoEntrega: 'DELIVERY',
-        estado: veColaCompleta ? { [Op.in]: ['NUEVO', 'EN_PREPARACION', 'LISTO'] } : EstadoPedidoDomicilio.LISTO,
+        estado: veColaCompleta
+          ? { [Op.in]: ['NUEVO', 'EN_PREPARACION', 'LISTO'] }
+          : { [Op.in]: [EstadoPedidoDomicilio.LISTO, EstadoPedidoDomicilio.EN_PREPARACION] },
         repartidorId: null,
       },
       attributes: ['id', 'numeroPedido', 'total', 'createdAt', 'estado'],
       include: [{ model: ZonaEntrega, as: 'zonaEntrega', attributes: ['nombre'] }],
-      order: [['updatedAt', 'DESC'], ['id', 'DESC']],
+      order: [
+        [sequelize.literal(`CASE WHEN "PedidoDomicilio"."estado" = 'LISTO' THEN 0 ELSE 1 END`), 'ASC'],
+        ['updatedAt', 'DESC'],
+        ['id', 'DESC'],
+      ],
       offset: skip,
       limit,
     });

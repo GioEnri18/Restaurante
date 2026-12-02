@@ -136,7 +136,6 @@ async function verificarCaptcha(opciones = {}) {
 }
 
 module.exports = {
-  TURNSTILE_VERIFY_URL,
   verificarCaptcha,
   setCaptchaFetchImpl,
 };

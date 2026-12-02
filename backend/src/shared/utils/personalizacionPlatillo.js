@@ -188,7 +188,6 @@ module.exports = {
   REGLAS_PERSONALIZACION,
   platilloTienePapas,
   clasificarBebidaCombo,
-  esPlatoElegibleParaCombo,
   calcularPrecioBebidaCombo,
   validarCupoBebidasCombo,
   resolverPrecioYNotasItem,

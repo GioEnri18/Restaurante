@@ -427,10 +427,110 @@ export const PedirPublicoPage: React.FC = () => {
   }} />;
 };
 
+const BORRADOR_PUBLICO_TTL_MS = 24 * 60 * 60 * 1000;
+
+interface ItemBorradorPersistido {
+  platilloId: number;
+  cantidad: number;
+  notas: string;
+  tipoPapas?: TipoPapas;
+  esBebidaCombo?: boolean;
+}
+
+interface BorradorPedidoPublicoPersistido {
+  tipoEntrega: TipoEntregaPedido;
+  zonaEntregaId: number | '';
+  metodoPagoEsperado: 'EFECTIVO' | 'TARJETA';
+  items: ItemBorradorPersistido[];
+  savedAt: number;
+}
+
+function claveBorradorPublico(codigoSucursal?: string): string {
+  const sucursal = (codigoSucursal || 'default').trim().toUpperCase();
+  return `pos_gt_public_cart_v1:${sucursal}`;
+}
+
+function leerBorradorPublico(clave: string): BorradorPedidoPublicoPersistido | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(clave);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const rec = parsed as Record<string, unknown>;
+    const savedAt = Number(rec.savedAt);
+    if (!Number.isFinite(savedAt) || Date.now() - savedAt > BORRADOR_PUBLICO_TTL_MS) {
+      window.localStorage.removeItem(clave);
+      return null;
+    }
+    const tipoEntrega: TipoEntregaPedido = rec.tipoEntrega === 'LLEVAR' ? 'LLEVAR' : 'DELIVERY';
+    const zonaEntregaId: number | '' =
+      typeof rec.zonaEntregaId === 'number' && Number.isInteger(rec.zonaEntregaId) && rec.zonaEntregaId > 0
+        ? rec.zonaEntregaId
+        : '';
+    const metodoPagoEsperado: 'EFECTIVO' | 'TARJETA' =
+      rec.metodoPagoEsperado === 'TARJETA' ? 'TARJETA' : 'EFECTIVO';
+    const itemsRaw = Array.isArray(rec.items) ? rec.items : [];
+    const items: ItemBorradorPersistido[] = [];
+    for (const entry of itemsRaw) {
+      if (!entry || typeof entry !== 'object') continue;
+      const e = entry as Record<string, unknown>;
+      const platilloId = Number(e.platilloId);
+      const cantidad = Math.min(25, Math.max(1, Math.floor(Number(e.cantidad))));
+      if (!Number.isInteger(platilloId) || platilloId <= 0 || !Number.isFinite(cantidad)) continue;
+      const tipoPapas: TipoPapas | undefined =
+        e.tipoPapas === 'FRANCESA' || e.tipoPapas === 'PAPOTAS' ? e.tipoPapas : undefined;
+      const esBebidaCombo = e.esBebidaCombo === true ? true : undefined;
+      items.push({
+        platilloId,
+        cantidad,
+        notas: typeof e.notas === 'string' ? e.notas.slice(0, 200) : '',
+        ...(tipoPapas ? { tipoPapas } : {}),
+        ...(esBebidaCombo ? { esBebidaCombo: true } : {}),
+      });
+    }
+    return { tipoEntrega, zonaEntregaId, metodoPagoEsperado, items, savedAt };
+  } catch {
+    return null;
+  }
+}
+
+function guardarBorradorPublico(
+  clave: string,
+  datos: Omit<BorradorPedidoPublicoPersistido, 'savedAt'>,
+): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    if (datos.items.length === 0) {
+      window.localStorage.removeItem(clave);
+      return;
+    }
+    const payload: BorradorPedidoPublicoPersistido = { ...datos, savedAt: Date.now() };
+    window.localStorage.setItem(clave, JSON.stringify(payload));
+  } catch {
+    // Ignorar si el navegador bloquea localStorage (modo privado/cuota)
+  }
+}
+
+function limpiarBorradorPublico(clave: string): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(clave);
+  } catch {
+    // Ignorar
+  }
+}
+
 const MenuPublicoOrdenView: React.FC<{
   codigoSucursal?: string;
   onPedidoCreado: (pedido: PedidoPublicoSeguimientoModel) => void;
 }> = ({ codigoSucursal, onPedidoCreado }) => {
+  const storageKey = claveBorradorPublico(codigoSucursal);
+  const borradorInicialRef = useRef<BorradorPedidoPublicoPersistido | null>(
+    leerBorradorPublico(storageKey),
+  );
+  const borradorHidratadoRef = useRef(false);
+
   const [menu, setMenu] = useState<MenuPublicoModel | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -438,19 +538,25 @@ const MenuPublicoOrdenView: React.FC<{
   const [categoriaActiva, setCategoriaActiva] = useState<number | ''>('');
   const [busqueda, setBusqueda] = useState('');
 
-  // Carrito y formulario (PII estrictamente en memoria local, nunca en sessionStorage)
+  // Carrito persistido sin PII (nombre, teléfono y dirección solo viven en memoria local)
   const [carrito, setCarrito] = useState<CartItemPublico[]>([]);
   const [platilloPersonalizar, setPlatilloPersonalizar] = useState<PlatilloPublicoModel | null>(
     null,
   );
-  const [tipoEntrega, setTipoEntrega] = useState<TipoEntregaPedido>('DELIVERY');
-  const [zonaEntregaId, setZonaEntregaId] = useState<number | ''>('');
+  const [tipoEntrega, setTipoEntrega] = useState<TipoEntregaPedido>(
+    () => borradorInicialRef.current?.tipoEntrega ?? 'DELIVERY',
+  );
+  const [zonaEntregaId, setZonaEntregaId] = useState<number | ''>(
+    () => borradorInicialRef.current?.zonaEntregaId ?? '',
+  );
   const [nombre, setNombre] = useState('');
   const [telefono, setTelefono] = useState('');
   const [nit, setNit] = useState('CF');
   const [direccion, setDireccion] = useState('');
   const [referencia, setReferencia] = useState('');
-  const [metodoPagoEsperado, setMetodoPagoEsperado] = useState<'EFECTIVO' | 'TARJETA'>('EFECTIVO');
+  const [metodoPagoEsperado, setMetodoPagoEsperado] = useState<'EFECTIVO' | 'TARJETA'>(
+    () => borradorInicialRef.current?.metodoPagoEsperado ?? 'EFECTIVO',
+  );
   const [montoConQuePaga, setMontoConQuePaga] = useState('');
   const [observaciones, setObservaciones] = useState('');
 
@@ -466,6 +572,8 @@ const MenuPublicoOrdenView: React.FC<{
 
   useEffect(() => {
     const controller = new AbortController();
+    borradorHidratadoRef.current = false;
+    borradorInicialRef.current = leerBorradorPublico(storageKey);
     setLoading(true);
     publicPedidosService
       .obtenerMenu({ sucursal: codigoSucursal }, controller.signal)
@@ -476,11 +584,58 @@ const MenuPublicoOrdenView: React.FC<{
             prev !== '' && data.categorias.some((c) => c.id === prev) ? prev : data.categorias[0].id,
           );
         }
+
+        const borrador = borradorInicialRef.current;
+        const tipoEfectivo: TipoEntregaPedido =
+          data.zonas.length === 0 ? 'LLEVAR' : borrador?.tipoEntrega ?? 'DELIVERY';
+        setTipoEntrega(tipoEfectivo);
+
         if (data.zonas.length > 0) {
-          setZonaEntregaId((prev) => (prev === '' ? data.zonas[0].id : prev));
+          const zonaGuardadaValida =
+            borrador?.zonaEntregaId && data.zonas.some((z) => z.id === borrador.zonaEntregaId)
+              ? borrador.zonaEntregaId
+              : '';
+          setZonaEntregaId((prev) => {
+            if (zonaGuardadaValida) return zonaGuardadaValida;
+            if (prev !== '' && data.zonas.some((z) => z.id === prev)) return prev;
+            return data.zonas[0].id;
+          });
         } else {
-          setTipoEntrega('LLEVAR');
+          setZonaEntregaId('');
         }
+
+        if (borrador?.metodoPagoEsperado) {
+          setMetodoPagoEsperado(borrador.metodoPagoEsperado);
+        }
+
+        // Restaurar ítems guardados hidratándolos con los precios vigentes del servidor
+        if (borrador && borrador.items.length > 0) {
+          const mapaPlatillos = new Map(data.platillos.map((p) => [p.id, p]));
+          const usarDom = tipoEfectivo === 'DELIVERY';
+          const restaurados: CartItemPublico[] = [];
+          for (const guardado of borrador.items) {
+            const platillo = mapaPlatillos.get(guardado.platilloId);
+            if (!platillo) continue;
+            const tipoPapas = guardado.tipoPapas ?? null;
+            const esBebidaCombo = Boolean(guardado.esBebidaCombo);
+            restaurados.push({
+              lineKey: construirLineKey(platillo.id, tipoPapas, esBebidaCombo),
+              platillo,
+              cantidad: guardado.cantidad,
+              notas: guardado.notas,
+              ...(tipoPapas ? { tipoPapas } : {}),
+              ...(esBebidaCombo ? { esBebidaCombo: true } : {}),
+              precioUnitarioEfectivo: calcularPrecioUnitarioPersonalizado(platillo, {
+                tipoPapas,
+                esBebidaCombo,
+                usarPrecioDomicilio: usarDom,
+              }),
+            });
+          }
+          setCarrito(restaurados);
+        }
+
+        borradorHidratadoRef.current = true;
         setError(null);
       })
       .catch((err) => {
@@ -491,7 +646,24 @@ const MenuPublicoOrdenView: React.FC<{
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [codigoSucursal]);
+  }, [codigoSucursal, storageKey]);
+
+  // Guardar borrador del carrito en localStorage (estrictamente sin PII) ante cualquier cambio
+  useEffect(() => {
+    if (!borradorHidratadoRef.current) return;
+    guardarBorradorPublico(storageKey, {
+      tipoEntrega,
+      zonaEntregaId,
+      metodoPagoEsperado,
+      items: carrito.map((i) => ({
+        platilloId: i.platillo.id,
+        cantidad: i.cantidad,
+        notas: i.notas,
+        ...(i.tipoPapas ? { tipoPapas: i.tipoPapas } : {}),
+        ...(i.esBebidaCombo ? { esBebidaCombo: true } : {}),
+      })),
+    });
+  }, [storageKey, carrito, tipoEntrega, zonaEntregaId, metodoPagoEsperado]);
 
   const platillosFiltrados = useMemo(() => {
     if (!menu) return [];
@@ -733,6 +905,7 @@ const MenuPublicoOrdenView: React.FC<{
         })),
       });
       setCarrito([]);
+      limpiarBorradorPublico(storageKey);
       idempotencyRef.current = generarUuid();
       formIniciadoEnRef.current = Date.now();
       setCaptchaResetKey((k) => k + 1);

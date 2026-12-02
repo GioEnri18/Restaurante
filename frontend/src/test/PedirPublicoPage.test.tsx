@@ -42,6 +42,7 @@ const MENU_MOCK: MenuPublicoModel = {
 
 describe('PedirPublicoPage (portal público + controles anti-abuso)', () => {
   beforeEach(() => {
+    window.localStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -262,5 +263,56 @@ describe('PedirPublicoPage (portal público + controles anti-abuso)', () => {
       expect(menuSpy).toHaveBeenCalledTimes(2);
       expect(screen.getAllByText('Q 115.00').length).toBeGreaterThan(0);
     });
+  });
+
+  it('conserva los platillos del carrito al recargar /pedir sin guardar datos personales (PII)', async () => {
+    const user = userEvent.setup();
+    const menuConRecargo: MenuPublicoModel = {
+      ...MENU_MOCK,
+      platillos: [
+        {
+          ...MENU_MOCK.platillos[0],
+          precioVenta: 65,
+          precioDomicilio: 72,
+        },
+      ],
+    };
+    vi.spyOn(publicPedidosService, 'obtenerMenu').mockResolvedValue(menuConRecargo);
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/pedir']}>
+        <Routes>
+          <Route path="/pedir" element={<PedirPublicoPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Pepián de Pollo')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Agregar a mi orden/i }));
+    await user.click(screen.getByRole('button', { name: /Agregar uno más de Pepián de Pollo/i }));
+    await user.type(screen.getByPlaceholderText('Ej. María López'), 'Cliente Privado');
+    await user.type(screen.getByPlaceholderText('5512-3456'), '5599-1122');
+
+    // Verificar que localStorage guarda el carrito pero NUNCA datos personales (PII)
+    const guardado = window.localStorage.getItem('pos_gt_public_cart_v1:DEFAULT') ?? '';
+    expect(guardado).toContain('"platilloId":101');
+    expect(guardado).toContain('"cantidad":2');
+    expect(guardado).not.toContain('Cliente Privado');
+    expect(guardado).not.toContain('5599-1122');
+
+    // Simular recarga completa de la página
+    unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/pedir']}>
+        <Routes>
+          <Route path="/pedir" element={<PedirPublicoPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('2 en orden')).toBeInTheDocument();
+    expect(screen.getAllByText('Q 144.00').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Q 159.00').length).toBeGreaterThan(0);
   });
 });

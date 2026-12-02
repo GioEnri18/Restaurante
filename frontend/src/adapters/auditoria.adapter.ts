@@ -254,7 +254,7 @@ function leerCampoNumero(obj: unknown, key: string): number | null {
 /**
  * Construye un resumen legible en lenguaje natural según el tipo de acción de auditoría.
  */
-export function construirResumenNatural(log: Omit<AuditoriaLogModel, 'resumenNatural'>): string {
+function construirResumenNatural(log: Omit<AuditoriaLogModel, 'resumenNatural'>): string {
   const partes: string[] = [];
   const aprobadorTxt = log.aprobadorNombre ? `autorizó: ${log.aprobadorNombre}` : null;
   const motivoTxt = log.motivo ? `motivo: ${log.motivo}` : null;

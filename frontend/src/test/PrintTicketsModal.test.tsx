@@ -59,7 +59,7 @@ const TICKET_MOCK: TicketImprimibleModel = {
   },
 };
 
-describe('PrintTicketsModal (1 clic -> Factura -> Comanda Caja -> Comanda Cocina)', () => {
+describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda Cocina)', () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.spyOn(printAgentService, 'verificarEstado').mockResolvedValue(false);
@@ -70,7 +70,7 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Caja -> Comanda Cocina
     vi.restoreAllMocks();
   });
 
-  it('con 1 solo clic imprime en orden exacto: 1. Factura -> 2. Comanda Caja -> 3. Comanda Cocina', async () => {
+  it('con 1 solo clic imprime en orden exacto: 1. Factura -> 2. Comanda Mostrador -> 3. Comanda Cocina', async () => {
     const user = userEvent.setup();
     const capturasEnPrint: string[][] = [];
 
@@ -105,7 +105,7 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Caja -> Comanda Cocina
       document.body.querySelectorAll<HTMLElement>('.print-only-root .print-ticket-page'),
     );
     expect(paginas[0].textContent).toContain('FACTURA A-000018');
-    expect(paginas[1].textContent).toContain('COMANDA CAJA');
+    expect(paginas[1].textContent).toContain('COMANDA MOSTRADOR');
     expect(paginas[2].textContent).toContain('COMANDA COCINA');
     expect(screen.getByText('Impreso')).toBeInTheDocument();
   });
@@ -253,7 +253,7 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Caja -> Comanda Cocina
     expect(document.body.querySelector('.print-only-root')?.textContent).toContain('REIMPRESIÓN');
   });
 
-  it('con agente local y 1 impresora envía el paquete completo de 3 tickets con 1 clic sin abrir window.print()', async () => {
+  it('con agente local y 1 impresora garantiza orden: 1. Factura + Comanda Mostrador y de último Comanda Cocina', async () => {
     const user = userEvent.setup();
     guardarConfigImpresoras({
       caja: { tipo: 'windows', nombre: 'POS-80 Caja USB' },
@@ -283,16 +283,28 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Caja -> Comanda Cocina
 
     await user.click(screen.getByRole('button', { name: 'Imprimir todo (3 tickets)' }));
 
-    expect(spyImprimir).toHaveBeenCalledTimes(1);
-    expect(spyImprimir).toHaveBeenCalledWith(
+    expect(spyImprimir).toHaveBeenCalledTimes(2);
+    expect(spyImprimir).toHaveBeenNthCalledWith(
+      1,
       expect.objectContaining({
         destino: 'PAQUETE',
         target: { tipo: 'windows', nombre: 'POS-80 Caja USB' },
         opciones: expect.objectContaining({
           incluirFactura: true,
-          incluirComandaCocina: true,
           incluirComandaMostrador: true,
+          incluirComandaCocina: false,
           abrirGaveta: true,
+        }),
+      }),
+    );
+    expect(spyImprimir).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        destino: 'COCINA',
+        target: { tipo: 'windows', nombre: 'POS-80 Caja USB' },
+        opciones: expect.objectContaining({
+          esReimpresion: false,
+          abrirGaveta: false,
         }),
       }),
     );

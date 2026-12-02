@@ -68,7 +68,11 @@ export const DomiciliosBell: React.FC = () => {
         ? await domiciliosService.listarDisponibles(1, controller.signal, 15)
         : await domiciliosService.listarPedidos({ estado: 'NUEVO', limit: 20, page: 1 }, controller.signal);
       if (controller.signal.aborted) return;
-      setCantidad(res.meta.total);
+      // Para repartidores la campana suena solo por pedidos ya LISTOS para recoger (los EN_PREPARACION son informativos)
+      const pendientes = esRepartidor
+        ? res.items.filter((item) => item.estado === 'LISTO').length
+        : res.meta.total;
+      setCantidad(pendientes);
     } catch (err) {
       if (isAbortError(err)) return;
       // Fallo silencioso para no interrumpir la operación en caja/ventas

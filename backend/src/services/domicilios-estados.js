@@ -173,11 +173,9 @@ function calcularVencimientoTracking(pedido, ahora = new Date(), ttlHoras = TRAC
 }
 
 module.exports = {
-  TRANSICIONES_PEDIDO_DOMICILIO,
   ESTADOS_ACTIVOS_DOMICILIO,
   ESTADOS_TERMINALES_DOMICILIO,
   TRACKING_TTL_HORAS,
-  MAPA_ESTADO_COMANDA,
   esTransicionValida,
   validarPermisoTransicion,
   mapearEstadoComanda,

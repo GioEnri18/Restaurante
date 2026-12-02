@@ -48,14 +48,6 @@ function normalizarConfigRecargo(config) {
 }
 
 /**
- * Indica si una configuración de recargo realmente modifica precios.
- */
-function esRecargoActivo(config) {
-  const norm = normalizarConfigRecargo(config);
-  return norm.activo && norm.valor > 0;
-}
-
-/**
  * Redondeo "half-up" al múltiplo más cercano del paso indicado (0.25, 0.50 o 1.00).
  * Usa un pequeño epsilon (1e-9) para mitigar inexactitudes binarias IEEE-754 en mitades exactas.
  */
@@ -144,9 +136,7 @@ function calcularPreciosDomicilioPlatillo(platillo, precioVigente, config, esEsp
 module.exports = {
   TIPOS_RECARGO_DOMICILIO,
   PASOS_REDONDEO_RECARGO,
-  DEFAULT_RECARGO_DOMICILIO,
   normalizarConfigRecargo,
-  esRecargoActivo,
   calcularPrecioDomicilio,
   calcularPreciosDomicilioPlatillo,
 };

@@ -5381,7 +5381,7 @@
           "response": []
         },
         {
-          "name": "PATCH Asignar Repartidor a Pedido",
+          "name": "POST Aceptar Pedido (Motorista -> EN_RUTA)",
           "event": [
             {
               "listen": "test",
@@ -5399,19 +5399,19 @@
                   "    pm.expect(pm.response.responseTime).to.be.below(maxMs);",
                   "});",
                   "",
-                  "pm.test(\"La respuesta es JSON con estructura { ok: true, data }\", function () {",
+                  "pm.test(\"La respuesta pasa el pedido automáticamente a EN_RUTA\", function () {",
                   "    pm.response.to.be.json;",
                   "    const json = pm.response.json();",
                   "    pm.expect(json).to.be.an(\"object\");",
                   "    pm.expect(json.ok).to.eql(true);",
-                  "    pm.expect(json).to.have.property(\"data\");",
+                  "    pm.expect(json.data.estado).to.eql(\"EN_RUTA\");",
                   "});"
                 ]
               }
             }
           ],
           "request": {
-            "method": "PATCH",
+            "method": "POST",
             "header": [
               {
                 "key": "X-Requested-With",
@@ -5424,19 +5424,10 @@
                 "value": "{{frontendOrigin}}",
                 "type": "text",
                 "description": "Origen permitido por CORS_ORIGIN y validado por csrfProtection"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json",
-                "type": "text"
               }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"repartidorId\": \"{{repartidorId}}\"\n}"
-            },
             "url": {
-              "raw": "{{baseUrl}}/domicilios/pedidos/{{pedidoDomicilioId}}/asignar",
+              "raw": "{{baseUrl}}/domicilios/pedidos/{{pedidoDomicilioId}}/tomar",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -5444,10 +5435,10 @@
                 "domicilios",
                 "pedidos",
                 "{{pedidoDomicilioId}}",
-                "asignar"
+                "tomar"
               ]
             },
-            "description": "Asigna o reasigna un usuario con rol `REPARTIDOR` al pedido. Permiso: `domicilios:asignar`."
+            "description": "El motorista (`REPARTIDOR`) acepta un pedido `DELIVERY` disponible (`LISTO`), se asigna automáticamente y pasa el pedido directo a `EN_RUTA` en la misma transacción. Permiso: `domicilios:ver_propios`."
           },
           "response": []
         },

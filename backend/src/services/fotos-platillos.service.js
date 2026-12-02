@@ -143,5 +143,4 @@ async function guardarFotoPlatillo(user, platilloId, original, clientMeta) {
 module.exports = {
   guardarFotoPlatillo,
   obtenerFotoPlatilloDesdeDb,
-  eliminarFotoSinReferencias,
 };
