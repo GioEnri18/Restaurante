@@ -86,23 +86,28 @@ export function construirTicketEntregaDesdePedido(
   sucursal: { nombre: string; nit: string; direccion: string; telefono: string | null },
   ticketVenta?: TicketImprimibleModel,
 ): TicketImprimibleModel {
-  const entrega = {
-    numeroPedido: pedido.numeroPedido,
-    modalidadPago: pedido.modalidadPago,
-    metodoPagoEsperado: pedido.metodoPagoEsperado,
-    clienteNombre: pedido.clienteNombre,
-    clienteTelefono: pedido.clienteTelefono,
-    direccion: pedido.direccion ?? 'Dirección protegida',
-    referencia: pedido.referencia,
-    zonaNombre: pedido.zonaNombre,
-    costoEnvio: pedido.costoEnvio,
-    subtotalPlatillos: pedido.subtotalPlatillos,
-    total: pedido.total,
-    montoConQuePaga: pedido.montoConQuePaga,
-    observaciones: pedido.observaciones,
-  };
+  const esDelivery = pedido.tipoEntrega === 'DELIVERY';
+  const entrega = esDelivery
+    ? {
+        numeroPedido: pedido.numeroPedido,
+        modalidadPago: pedido.modalidadPago,
+        metodoPagoEsperado: pedido.metodoPagoEsperado,
+        clienteNombre: pedido.clienteNombre,
+        clienteTelefono: pedido.clienteTelefono,
+        direccion: pedido.direccion ?? 'Dirección protegida',
+        referencia: pedido.referencia,
+        zonaNombre: pedido.zonaNombre,
+        costoEnvio: pedido.costoEnvio,
+        subtotalPlatillos: pedido.subtotalPlatillos,
+        total: pedido.total,
+        montoConQuePaga: pedido.montoConQuePaga,
+        observaciones: pedido.observaciones,
+      }
+    : undefined;
 
-  if (ticketVenta) return { ...ticketVenta, entrega };
+  if (ticketVenta) return entrega ? { ...ticketVenta, entrega } : ticketVenta;
+
+  const pendienteCobro = pedido.modalidadPago === 'CONTRA_ENTREGA' && !pedido.liquidadoEn;
 
   return {
     sucursal,
@@ -112,11 +117,11 @@ export function construirTicketEntregaDesdePedido(
       serie: 'DOM',
       clienteNit: pedido.clienteNit,
       clienteNombre: pedido.clienteNombre,
-      clienteDireccion: pedido.direccion ?? 'Ciudad',
+      clienteDireccion: esDelivery ? (pedido.direccion ?? 'Ciudad') : 'Recoger en sucursal',
       subtotalSinIva: Math.round((pedido.total / 1.12) * 100) / 100,
       ivaMonto: Math.round((pedido.total - pedido.total / 1.12) * 100) / 100,
-      costoEnvio: pedido.costoEnvio,
-      zonaEntregaNombre: pedido.zonaNombre,
+      costoEnvio: esDelivery ? pedido.costoEnvio : 0,
+      zonaEntregaNombre: esDelivery ? pedido.zonaNombre : null,
       total: pedido.total,
       estado: 'EMITIDA',
       reimpresionesCount: 0,
@@ -130,10 +135,10 @@ export function construirTicketEntregaDesdePedido(
           tipoServicio: pedido.tipoEntrega,
           mesaNumero: null,
           nombreTurno: `${pedido.numeroPedido} · ${pedido.clienteNombre}`,
-          costoEnvio: pedido.costoEnvio,
-          direccionEntrega: pedido.direccion,
-          referenciaEntrega: pedido.referencia,
-          zonaEntregaNombre: pedido.zonaNombre,
+          costoEnvio: esDelivery ? pedido.costoEnvio : 0,
+          direccionEntrega: esDelivery ? pedido.direccion : null,
+          referenciaEntrega: esDelivery ? pedido.referencia : null,
+          zonaEntregaNombre: esDelivery ? pedido.zonaNombre : null,
           createdAt: pedido.comanda.createdAt,
         }
       : undefined,
@@ -142,9 +147,13 @@ export function construirTicketEntregaDesdePedido(
       id: pedido.ventaId ?? 0,
       tipoServicio: pedido.tipoEntrega,
       metodoPago: pedido.metodoPagoEsperado,
-      costoEnvio: pedido.costoEnvio,
+      pendienteCobro,
+      costoEnvio: esDelivery ? pedido.costoEnvio : 0,
       montoRecibido: pedido.montoConQuePaga ?? pedido.total,
-      cambio: 0,
+      cambio:
+        !pendienteCobro && pedido.montoConQuePaga != null
+          ? Math.max(0, Math.round((pedido.montoConQuePaga - pedido.total) * 100) / 100)
+          : 0,
       cajeroNombre: pedido.creadoPor?.nombreCompleto ?? 'POS',
       detalles: pedido.detalles.map((d) => ({
         id: d.id,
