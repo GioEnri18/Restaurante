@@ -10,6 +10,7 @@ const { endOfDayInTimezone, startOfDayInTimezone } = require('../shared/utils/da
 const { patronContiene } = require('../shared/utils/busqueda');
 const { buildPaginationMeta, parsePagination } = require('../shared/utils/pagination');
 const { round2, round4 } = require('../shared/utils/tax');
+const { exigirTurnoVigente } = require('../shared/utils/cajaVigencia');
 class InventarioService {
     static enrichIngrediente(ing) {
         const plain = ing.get({ plain: true });
@@ -379,6 +380,15 @@ class InventarioService {
      */
     static async registrarCompra(user, input, clientMeta, transaction) {
         const registrar = async (tx) => {
+            if (user.rolCodigo === 'CAJERO') {
+                const turno = await CajaSesion.findOne({
+                    where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
+                    attributes: ['fechaApertura'],
+                    lock: tx.LOCK.UPDATE,
+                    transaction: tx,
+                });
+                if (turno) exigirTurnoVigente(turno);
+            }
             const proveedor = await Proveedor.findOne({
                 where: { id: input.proveedorId, sucursalId: user.sucursalId, activo: true },
                 transaction: tx,

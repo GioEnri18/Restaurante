@@ -4,49 +4,31 @@ import { env } from '../../../config/env';
 import { formatCurrency } from '../../../utils/formatters';
 import { Alert } from '../common/Alert';
 import { Field } from '../common/Field';
-import {
-  AUTORIZACION_VACIA,
-  AutorizacionSupervisor,
-  AutorizacionSupervisorFields,
-} from './AutorizacionSupervisorFields';
 
 interface AperturaCajaPanelProps {
   canOpen: boolean;
-  /** true cuando el usuario no tiene caja:autorizar (p. ej. un cajero): pide credenciales de supervisor */
-  requiereAutorizacion: boolean;
   onAbrirCaja: (
     montoInicial: number,
     observaciones?: string,
-    autorizacion?: AutorizacionSupervisor,
   ) => Promise<boolean>;
 }
 
 export const AperturaCajaPanel: React.FC<AperturaCajaPanelProps> = ({
   canOpen,
-  requiereAutorizacion,
   onAbrirCaja,
 }) => {
   const [montoInicial, setMontoInicial] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [obsApertura, setObsApertura] = useState('');
-  const [autorizacion, setAutorizacion] = useState<AutorizacionSupervisor>(AUTORIZACION_VACIA);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (guardando) return;
     setGuardando(true);
     try {
-      const ok = await onAbrirCaja(
-        Number(montoInicial),
-        obsApertura || undefined,
-        requiereAutorizacion ? autorizacion : undefined,
-      );
-      if (ok) {
-        setObsApertura('');
-        setAutorizacion(AUTORIZACION_VACIA);
-      }
+      const ok = await onAbrirCaja(Number(montoInicial), obsApertura || undefined);
+      if (ok) setObsApertura('');
     } finally {
-      setAutorizacion((a) => ({ ...a, password: '' }));
       setGuardando(false);
     }
   };
@@ -109,10 +91,6 @@ export const AperturaCajaPanel: React.FC<AperturaCajaPanelProps> = ({
               className="min-h-[46px] w-full rounded-xl border border-slate-300 px-3.5 text-sm"
             />
           </Field>
-
-          {requiereAutorizacion && (
-            <AutorizacionSupervisorFields value={autorizacion} onChange={setAutorizacion} operacion="abrir" />
-          )}
 
           <button
             type="submit"

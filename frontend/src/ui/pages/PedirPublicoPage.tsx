@@ -551,6 +551,7 @@ const MenuPublicoOrdenView: React.FC<{
   );
   const [nombre, setNombre] = useState('');
   const [telefono, setTelefono] = useState('');
+  const [telefonoReferencia, setTelefonoReferencia] = useState('');
   const [nit, setNit] = useState('CF');
   const [direccion, setDireccion] = useState('');
   const [referencia, setReferencia] = useState('');
@@ -846,8 +847,12 @@ const MenuPublicoOrdenView: React.FC<{
       setErrorForm('Ingresa tu nombre completo.');
       return;
     }
-    if (telefono.replace(/\D/g, '').length < 8) {
-      setErrorForm('Ingresa un teléfono válido de al menos 8 dígitos.');
+    if (!/^\d{8}$/.test(telefono)) {
+      setErrorForm('Ingresa los 8 dígitos del teléfono principal.');
+      return;
+    }
+    if (!/^\d{8}$/.test(telefonoReferencia)) {
+      setErrorForm('Ingresa los 8 dígitos del teléfono de referencia.');
       return;
     }
     if (tipoEntrega === 'DELIVERY') {
@@ -893,7 +898,8 @@ const MenuPublicoOrdenView: React.FC<{
         captchaToken: env.TURNSTILE_SITE_KEY ? captchaToken : undefined,
         cliente: {
           nombre: nombre.trim(),
-          telefono: telefono.trim(),
+          telefono,
+          telefonoReferencia,
           nit: nit.trim() || 'CF',
         },
         items: carrito.map((i) => ({
@@ -1302,17 +1308,22 @@ const MenuPublicoOrdenView: React.FC<{
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      Teléfono *
+                      <label htmlFor="telefono-principal" className="mb-1 block text-xs font-bold text-slate-700">
+                        Teléfono principal *
                     </label>
                     <div className="relative">
                       <Phone className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
                       <input
                         type="tel"
+                        id="telefono-principal"
+                        inputMode="numeric"
+                        autoComplete="tel-national"
+                        pattern="[0-9]{8}"
+                        title="8 dígitos sin espacios ni guiones"
                         required
                         value={telefono}
                         onChange={(e) => setTelefono(e.target.value)}
-                        placeholder="5512-3456"
+                        placeholder="55123456"
                         className="min-h-[42px] w-full rounded-xl border border-slate-300 pl-9 pr-3 text-sm"
                       />
                     </div>
@@ -1329,6 +1340,25 @@ const MenuPublicoOrdenView: React.FC<{
                       className="min-h-[42px] w-full rounded-xl border border-slate-300 px-3 text-sm"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label htmlFor="telefono-referencia" className="mb-1 block text-xs font-bold text-slate-700">
+                    Teléfono de referencia *
+                  </label>
+                  <input
+                    id="telefono-referencia"
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    pattern="[0-9]{8}"
+                    title="8 dígitos sin espacios ni guiones"
+                    required
+                    value={telefonoReferencia}
+                    onChange={(event) => setTelefonoReferencia(event.target.value)}
+                    placeholder="55987654"
+                    className="min-h-[42px] w-full rounded-xl border border-slate-300 px-3 text-sm"
+                  />
                 </div>
 
                 {/* Campos adicionales solo para Domicilio */}

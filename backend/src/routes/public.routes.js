@@ -73,7 +73,8 @@ const crearPedidoPublicoSchema = z
     captchaToken: z.string().max(4096).optional().nullable(),
     cliente: z.object({
       nombre: z.string().trim().min(2, 'Ingresa tu nombre').max(150),
-      telefono: z.string().trim().min(8, 'Ingresa un número de teléfono válido').max(25),
+      telefono: z.string().regex(/^\d{8}$/, 'El teléfono principal debe tener exactamente 8 dígitos'),
+      telefonoReferencia: z.string().regex(/^\d{8}$/, 'El teléfono de referencia debe tener exactamente 8 dígitos'),
       nit: z.string().trim().max(25).optional().nullable(),
     }),
     items: z

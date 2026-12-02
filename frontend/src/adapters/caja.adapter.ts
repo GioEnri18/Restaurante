@@ -35,6 +35,8 @@ interface RawCajaSesionJson {
   observacionesCierre?: string | null;
   fechaApertura?: string;
   fechaCierre?: string | null;
+  turnoVencido?: boolean;
+  requiereNuevoInicio?: boolean;
   usuarioApertura?: RawCajaUsuarioRefJson | null;
   usuarioCierre?: RawCajaUsuarioRefJson | null;
   domiciliosPendientesLiquidar?: {
@@ -146,6 +148,8 @@ export const cajaAdapter = {
           : montoEsperadoEfectivo + totalTarjetaNeto,
       observacionesCierre: data.observacionesCierre ?? null,
       fechaApertura: String(data.fechaApertura ?? ''),
+      turnoVencido: data.turnoVencido === true,
+      requiereNuevoInicio: data.requiereNuevoInicio === true,
       fechaCierre: data.fechaCierre ?? null,
       usuarioAperturaNombre: String(usuarioApertura.nombreCompleto ?? '—'),
       usuarioCierreNombre: usuarioCierre.nombreCompleto ?? null,

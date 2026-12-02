@@ -48,18 +48,20 @@ interface VouchersTurno {
 export type FiltroMovimientoCaja = 'TODOS' | 'VENTAS' | 'EGRESOS';
 
 export const cajaService = {
+  async obtenerVigencia(signal?: AbortSignal) {
+    const res = await httpClient.get<{ turnoVencido: boolean; avisoCierre: boolean }>('/caja/vigencia', { signal });
+    return res.data;
+  },
   async obtenerActual(): Promise<CajaSesionModel | null> {
     const res = await httpClient.get<unknown | null>('/caja/actual?incluirMovimientos=false');
     return res.data ? cajaAdapter.fromSesionJson(res.data) : null;
   },
 
-  // autorizacion: usuario y contraseña del supervisor (Administrador/Auditor) cuando quien opera no puede autorizarse
   async abrir(
     montoInicial: number,
     observaciones?: string,
-    autorizacion?: { identifier: string; password: string },
   ): Promise<CajaSesionModel> {
-    const res = await httpClient.post<unknown>('/caja/abrir', { montoInicial, observaciones, autorizacion });
+    const res = await httpClient.post<unknown>('/caja/abrir', { montoInicial, observaciones });
     return cajaAdapter.fromSesionJson(res.data);
   },
 
@@ -69,7 +71,6 @@ export const cajaService = {
       montoContadoEfectivo: number;
       vouchers: VoucherConciliado[];
       observacionesCierre?: string;
-      autorizacion?: { identifier: string; password: string };
     },
   ): Promise<CajaSesionModel> {
     const res = await httpClient.post<unknown>('/caja/cerrar', payload);

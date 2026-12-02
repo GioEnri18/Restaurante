@@ -71,6 +71,7 @@ export interface CrearPedidoPublicoPayload {
   cliente: {
     nombre: string;
     telefono: string;
+    telefonoReferencia: string;
     nit?: string | null;
   };
   items: Array<{

@@ -1,6 +1,17 @@
 const { CajaService } = require('../services/caja.service');
 const { ForbiddenError } = require('../shared/errors/AppError');
+const { limpiarCookieSesion } = require('./auth.controller');
 class CajaController {
+    static async vigencia(req, res, next) {
+        try {
+            const data = await CajaService.obtenerVigencia(req.user.sucursalId);
+            res.set('Cache-Control', 'no-store');
+            res.status(200).json({ ok: true, data });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
     static async actual(req, res, next) {
         try {
             const data = await CajaService.obtenerCajaActual(req.user.sucursalId, req.query.incluirMovimientos !== 'false');
@@ -49,6 +60,7 @@ class CajaController {
     static async cerrar(req, res, next) {
         try {
             const data = await CajaService.cerrarCaja(req.user, req.body, req.clientMeta);
+            if (data.requiereNuevoInicio) limpiarCookieSesion(res);
             res.status(200).json({ ok: true, data });
         }
         catch (error) {

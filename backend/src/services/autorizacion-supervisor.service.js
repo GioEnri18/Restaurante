@@ -7,33 +7,17 @@ const { AuditService } = require('../shared/services/audit.service');
 const { DUMMY_PASSWORD_HASH, registrarIntentoFallido, sanitizarIdentificadorAuditoria } = require('./auth.service');
 const { obtenerPermisosEfectivos } = require('./permisos.service');
 
-const PERMISO_AUTORIZAR_CAJA = 'caja:autorizar';
 const MENSAJE_RECHAZO = 'Autorización de supervisor inválida';
 
 /**
- * Control dual de caja: quien abre o cierra caja sin el permiso `caja:autorizar` (p. ej. un cajero)
- * necesita el usuario y la contraseña de un supervisor (Administrador o Auditor) que:
- *  - sea un usuario distinto de quien opera la caja,
- *  - esté activo, en la misma sucursal y con rol activo,
- *  - tenga el permiso `caja:autorizar`.
- * Quien ya tiene `caja:autorizar` (un administrador que opera la caja) se autoriza a sí mismo.
- *
- * Seguridad: siempre se ejecuta bcrypt (incluso si el usuario no existe), cada contraseña incorrecta
- * suma al bloqueo temporal de esa cuenta (igual que el login) y los rechazos quedan en auditoría.
+ * Para cortesías se comprueban las credenciales y el permiso de un supervisor en la misma sucursal.
  *
  * @returns {{ id: number, username: string, autoAutorizado: boolean }}
  */
-async function verificarAutorizacionCaja(user, autorizacion, operacion, clientMeta, esCortesia = false) {
-  const permiso = esCortesia ? 'ventas:autorizar_cortesia' : PERMISO_AUTORIZAR_CAJA;
-  if (!esCortesia && user.permisos?.includes(permiso)) {
-    return { id: user.id, username: user.username, autoAutorizado: true };
-  }
-
+async function verificarAutorizacionCortesia(user, autorizacion, clientMeta) {
   if (!autorizacion?.identifier || !autorizacion?.password) {
     throw new BadRequestError(
-      esCortesia
-        ? 'Ingresa el usuario y la contraseña que autorizan la cortesía'
-        : `Para ${operacion} la caja se requiere el usuario y la contraseña de un administrador o auditor`,
+      'Ingresa el usuario y la contraseña que autorizan la cortesía',
       [{ campo: 'autorizacion', mensaje: 'Ingresa las credenciales del supervisor que autoriza' }],
     );
   }
@@ -41,7 +25,7 @@ async function verificarAutorizacionCaja(user, autorizacion, operacion, clientMe
   const identificador = autorizacion.identifier.trim().toLowerCase();
   const supervisor = await Usuario.findOne({
     where: {
-      ...(esCortesia ? { sucursalId: user.sucursalId } : {}),
+      sucursalId: user.sucursalId,
       [Op.or]: [
         where(fn('lower', col('Usuario.username')), identificador),
         where(fn('lower', col('Usuario.email')), identificador),
@@ -68,10 +52,10 @@ async function verificarAutorizacionCaja(user, autorizacion, operacion, clientMe
       cajaSesionId: cajaAbierta?.id ?? null,
       correlacionId,
     }, {
-      accion: esCortesia ? ACCIONES_AUDITORIA.AUTORIZACION_CORTESIA_RECHAZADA : ACCIONES_AUDITORIA.AUTORIZACION_CAJA_RECHAZADA,
+      accion: ACCIONES_AUDITORIA.AUTORIZACION_CORTESIA_RECHAZADA,
       entidad: 'CajaSesion',
       entidadId: cajaAbierta?.id ?? null,
-      valorNuevo: { operacion, supervisor: sanitizarIdentificadorAuditoria(identificador), motivo },
+      valorNuevo: { operacion: 'cortesia', supervisor: sanitizarIdentificadorAuditoria(identificador), motivo },
       codigoMotivo: CODIGOS_MOTIVO_AUDITORIA.AUTORIZACION_SUPERVISOR,
       motivo,
     });
@@ -97,36 +81,27 @@ async function verificarAutorizacionCaja(user, autorizacion, operacion, clientMe
           valorNuevo: {
             supervisor: sanitizarIdentificadorAuditoria(identificador),
             bloqueadoHasta: resultadoIntento.bloqueadoHasta,
-            origen: esCortesia ? 'autorizacion_cortesia' : `autorizacion_${operacion}_caja`,
+            origen: 'autorizacion_cortesia',
           },
           codigoMotivo: CODIGOS_MOTIVO_AUDITORIA.SEGURIDAD_ACCESO,
-          motivo: 'Cuenta bloqueada temporalmente por intentos fallidos al autorizar caja',
+          motivo: 'Cuenta bloqueada temporalmente por intentos fallidos al autorizar una cortesía',
         });
       }
     }
     await rechazar(bloqueado ? 'Supervisor bloqueado temporalmente' : 'Credenciales incorrectas', MENSAJE_RECHAZO, correlacionId);
   }
 
-  if (!esCortesia && supervisor.id === user.id) {
-    await rechazar('Autorización propia', 'La caja debe autorizarla un supervisor distinto de quien la opera');
-  }
   if (!supervisor.activo || !supervisor.rol?.activo || supervisor.sucursalId !== user.sucursalId) {
     await rechazar('Supervisor inactivo o de otra sucursal');
   }
   const permisos = await obtenerPermisosEfectivos(supervisor.id, supervisor.rolId);
-  if (!permisos.includes(permiso) || (esCortesia && ![ROL_ADMIN_CODIGO, 'AUDITOR'].includes(supervisor.rol.codigo))) {
-    await rechazar(
-      esCortesia ? 'Sin permiso para autorizar cortesías' : 'Sin permiso caja:autorizar',
-      esCortesia ? MENSAJE_RECHAZO : 'El usuario indicado no puede autorizar operaciones de caja',
-    );
+  if (!permisos.includes('ventas:autorizar_cortesia') || ![ROL_ADMIN_CODIGO, 'AUDITOR'].includes(supervisor.rol.codigo)) {
+    await rechazar('Sin permiso para autorizar cortesías');
   }
 
   await supervisor.update({ intentosFallidos: 0 });
   return { id: supervisor.id, username: supervisor.username, autoAutorizado: false };
 }
-
-const verificarAutorizacionCortesia = (user, autorizacion, clientMeta) =>
-  verificarAutorizacionCaja(user, autorizacion, 'cortesia', clientMeta, true);
 
 /**
  * Control dual para anulación de facturas ligadas a pedidos a domicilio PREPAGADO.
@@ -227,7 +202,6 @@ async function verificarAutorizacionAnulacionDomicilio(user, autorizacion, clien
 }
 
 module.exports = {
-  verificarAutorizacionCaja,
   verificarAutorizacionCortesia,
   verificarAutorizacionAnulacionDomicilio,
 };

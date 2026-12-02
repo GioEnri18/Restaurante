@@ -114,8 +114,21 @@ describe('PedirPublicoPage (portal público + controles anti-abuso)', () => {
     // Volver a Para llevar, llenar datos y enviar
     await user.click(screen.getByRole('button', { name: /Para llevar/i }));
     await user.type(screen.getByPlaceholderText('Ej. María López'), 'Carlos Pérez');
-    await user.type(screen.getByPlaceholderText('5512-3456'), '5544-3322');
-    await user.click(screen.getByRole('button', { name: /Enviar pedido para llevar/i }));
+    const principal = screen.getByPlaceholderText('55123456');
+    const referencia = screen.getByPlaceholderText('55987654');
+    const enviar = screen.getByRole('button', { name: /Enviar pedido para llevar/i });
+    expect(principal).toBeRequired();
+    expect(referencia).toBeRequired();
+    await user.type(principal, '55443322');
+    await user.click(enviar);
+    expect(crearSpy).not.toHaveBeenCalled();
+    await user.click(referencia);
+    await user.paste('+502 55987654');
+    await user.click(enviar);
+    expect(crearSpy).not.toHaveBeenCalled();
+    await user.clear(referencia);
+    await user.paste('55987654');
+    await user.click(enviar);
 
     await waitFor(() => {
       expect(crearSpy).toHaveBeenCalledTimes(1);
@@ -126,6 +139,8 @@ describe('PedirPublicoPage (portal público + controles anti-abuso)', () => {
     expect(payload.empresaWeb).toBe('');
     expect(typeof payload.formIniciadoEn).toBe('number');
     expect(payload.cliente.nombre).toBe('Carlos Pérez');
+    expect(payload.cliente.telefono).toBe('55443322');
+    expect(payload.cliente.telefonoReferencia).toBe('55987654');
 
     // Navega automáticamente a la pantalla de seguimiento
     expect(await screen.findByText(/Orden LLV-000010/i)).toBeInTheDocument();
@@ -244,7 +259,9 @@ describe('PedirPublicoPage (portal público + controles anti-abuso)', () => {
 
     await user.click(screen.getByRole('button', { name: /Agregar a mi orden/i }));
     await user.type(screen.getByPlaceholderText('Ej. María López'), 'Lucía Morales');
-    await user.type(screen.getByPlaceholderText('5512-3456'), '5544-8899');
+    await user.type(screen.getByPlaceholderText('55123456'), '55448899');
+    await user.click(screen.getByPlaceholderText('55987654'));
+    await user.paste('55987654');
     await user.type(
       screen.getByPlaceholderText(/Calle, avenida, número de casa y zona/i),
       '5a Avenida 10-20 Zona 10',
@@ -291,14 +308,17 @@ describe('PedirPublicoPage (portal público + controles anti-abuso)', () => {
     await user.click(screen.getByRole('button', { name: /Agregar a mi orden/i }));
     await user.click(screen.getByRole('button', { name: /Agregar uno más de Pepián de Pollo/i }));
     await user.type(screen.getByPlaceholderText('Ej. María López'), 'Cliente Privado');
-    await user.type(screen.getByPlaceholderText('5512-3456'), '5599-1122');
+    await user.type(screen.getByPlaceholderText('55123456'), '55991122');
+    await user.click(screen.getByPlaceholderText('55987654'));
+    await user.paste('55987654');
 
     // Verificar que localStorage guarda el carrito pero NUNCA datos personales (PII)
     const guardado = window.localStorage.getItem('pos_gt_public_cart_v1:DEFAULT') ?? '';
     expect(guardado).toContain('"platilloId":101');
     expect(guardado).toContain('"cantidad":2');
     expect(guardado).not.toContain('Cliente Privado');
-    expect(guardado).not.toContain('5599-1122');
+    expect(guardado).not.toContain('55991122');
+    expect(guardado).not.toContain('55987654');
 
     // Simular recarga completa de la página
     unmount();

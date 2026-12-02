@@ -9,7 +9,7 @@ CajaSesion.init({
     sucursalId: { type: DataTypes.INTEGER, allowNull: false, field: 'sucursal_id' },
     usuarioAperturaId: { type: DataTypes.INTEGER, allowNull: false, field: 'usuario_apertura_id' },
     usuarioCierreId: { type: DataTypes.INTEGER, allowNull: true, field: 'usuario_cierre_id' },
-    // Control dual: supervisor (Administrador/Auditor) que autorizó la apertura y el cierre
+    // Referencias de supervisor en turnos históricos.
     usuarioAutorizaAperturaId: { type: DataTypes.INTEGER, allowNull: true, field: 'usuario_autoriza_apertura_id' },
     usuarioAutorizaCierreId: { type: DataTypes.INTEGER, allowNull: true, field: 'usuario_autoriza_cierre_id' },
     estado: { type: DataTypes.STRING(20), allowNull: false, defaultValue: EstadoCaja.ABIERTA },

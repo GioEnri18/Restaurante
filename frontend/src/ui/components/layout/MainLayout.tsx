@@ -1,8 +1,9 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AlertTriangle, CalendarClock, X } from 'lucide-react';
 import { AlertaMenuEspecialModel } from '../../../models';
 import { ventasService } from '../../../services/ventas.service';
+import { cajaService } from '../../../services/caja.service';
 import { useAuthStore } from '../../../store/auth.store';
 import { formatDateOnly } from '../../../utils/formatters';
 import { ErrorBoundary } from '../common/ErrorBoundary';
@@ -28,6 +29,36 @@ export const MainLayout: React.FC = () => {
   const [avisoErrorOculto, setAvisoErrorOculto] = useState(false);
   const [avisoOculto, setAvisoOculto] = useState<string | null>(null);
   const isAdmin = useAuthStore((s) => s.isAdmin());
+  const puedeVerCaja = useAuthStore((s) => s.can('caja:ver'));
+  const esCajero = useAuthStore((s) => s.usuario?.rol.codigo === 'CAJERO');
+  const [turnoVencido, setTurnoVencido] = useState(false);
+  const [avisoCierre, setAvisoCierre] = useState(false);
+
+  useEffect(() => {
+    if (!puedeVerCaja) return;
+    const controller = new AbortController();
+    const consultar = () => {
+      void cajaService.obtenerVigencia(controller.signal).then((vigencia) => {
+        if (!controller.signal.aborted) {
+          setTurnoVencido(vigencia.turnoVencido);
+          setAvisoCierre(vigencia.avisoCierre);
+        }
+      }).catch(() => {
+        // El servidor sigue validando la vigencia al intentar cualquier operación de caja.
+      });
+    };
+    const detectar = () => setTurnoVencido(true);
+    consultar();
+    const timer = window.setInterval(consultar, 30_000);
+    window.addEventListener('focus', consultar);
+    window.addEventListener('pos:caja-turno-vencido', detectar);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener('focus', consultar);
+      window.removeEventListener('pos:caja-turno-vencido', detectar);
+    };
+  }, [puedeVerCaja, location.pathname]);
 
   const toggleSidebarDesktop = useCallback(() => {
     setSidebarCollapsed((prev) => {
@@ -104,6 +135,13 @@ export const MainLayout: React.FC = () => {
           alertasMenusCount={alertasMenus.length}
           onOpenHelp={() => setHelpOpen(true)}
         />
+
+        {puedeVerCaja && avisoCierre && !turnoVencido && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950 lg:px-6">
+            <p><strong>La caja vence a medianoche.</strong> Cuadra y cierra el turno antes del cambio de día.</p>
+            {location.pathname !== '/caja' && <Link to="/caja" className="font-bold underline">Ir a Caja</Link>}
+          </div>
+        )}
 
         {/* Aviso discreto al Administrador si falló la carga de alertas de menús especiales */}
         {isAdmin && alertasError && !avisoErrorOculto && (
@@ -186,7 +224,9 @@ export const MainLayout: React.FC = () => {
         <main className="flex-1 p-4 lg:p-6">
           <ErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<p role="status" className="py-10 text-center text-sm text-slate-600">Cargando módulo…</p>}>
-              <Outlet />
+              {esCajero && turnoVencido && location.pathname !== '/caja'
+                ? <Navigate to="/caja" replace />
+                : <Outlet context={esCajero && turnoVencido} />}
             </Suspense>
           </ErrorBoundary>
         </main>

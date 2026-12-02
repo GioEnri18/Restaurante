@@ -17,18 +17,11 @@ import { Alert } from '../common/Alert';
 import { Field } from '../common/Field';
 import { Modal } from '../common/Modal';
 import { Pagination } from '../common/Pagination';
-import {
-  AUTORIZACION_VACIA,
-  AutorizacionSupervisor,
-  AutorizacionSupervisorFields,
-} from './AutorizacionSupervisorFields';
 import { ContadorBilletesGTQ, DENOMINACIONES_GTQ } from './ContadorBilletesGTQ';
 
 interface ArqueoCierreModalProps {
   open: boolean;
   actual: CajaSesionModel | null;
-  /** true cuando el usuario no tiene caja:autorizar (p. ej. un cajero): pide credenciales de supervisor */
-  requiereAutorizacion: boolean;
   onClose: () => void;
   onConfirmarCierre: (payload: Parameters<typeof cajaService.cerrar>[0]) => Promise<void>;
 }
@@ -62,7 +55,6 @@ function resolverReferenciaVoucher(v: Pick<VoucherTurnoItem, 'ventaId' | 'refere
 export const ArqueoCierreModal: React.FC<ArqueoCierreModalProps> = ({
   open,
   actual,
-  requiereAutorizacion,
   onClose,
   onConfirmarCierre,
 }) => {
@@ -70,7 +62,6 @@ export const ArqueoCierreModal: React.FC<ArqueoCierreModalProps> = ({
   const [conteoBilletes, setConteoBilletes] = useState<Record<string, string>>({});
   const [montoContadoDirecto, setMontoContadoDirecto] = useState('');
   const [obsCierre, setObsCierre] = useState('');
-  const [autorizacion, setAutorizacion] = useState<AutorizacionSupervisor>(AUTORIZACION_VACIA);
   const [turno, setTurno] = useState<Awaited<ReturnType<typeof cajaService.obtenerVouchersTurno>> | null>(null);
   const [vouchersMap, setVouchersMap] = useState<Record<number, VoucherSeleccionable>>({});
   const [expandidos, setExpandidos] = useState<Record<number, boolean>>({});
@@ -86,7 +77,6 @@ export const ArqueoCierreModal: React.FC<ArqueoCierreModalProps> = ({
       setMontoContadoDirecto('');
       setObsCierre('');
       setModoArqueo('denominaciones');
-      setAutorizacion(AUTORIZACION_VACIA);
       setVouchersMap({});
       setExpandidos({});
       setError(null);
@@ -300,7 +290,6 @@ export const ArqueoCierreModal: React.FC<ArqueoCierreModalProps> = ({
         cajaId: turno.cajaId,
         montoContadoEfectivo: montoContadoFinal,
         observacionesCierre: obsCierre || undefined,
-        autorizacion: requiereAutorizacion ? autorizacion : undefined,
         vouchers: vouchersSeleccionados,
       });
       setPagina(1);
@@ -308,7 +297,6 @@ export const ArqueoCierreModal: React.FC<ArqueoCierreModalProps> = ({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cerrar la caja');
     } finally {
-      setAutorizacion((a) => ({ ...a, password: '' }));
       setCerrando(false);
     }
   };
@@ -745,13 +733,6 @@ export const ArqueoCierreModal: React.FC<ArqueoCierreModalProps> = ({
             />
           </Field>
 
-          {requiereAutorizacion && (
-            <AutorizacionSupervisorFields
-              value={autorizacion}
-              onChange={setAutorizacion}
-              operacion="cerrar"
-            />
-          )}
 
           {actual?.domiciliosPendientesLiquidar?.bloquearCierre &&
             actual.domiciliosPendientesLiquidar.cantidad > 0 && (

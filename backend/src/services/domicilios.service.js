@@ -43,6 +43,7 @@ const { RecargoDomicilioService } = require('./recargo-domicilio.service');
 const { AuditService } = require('../shared/services/audit.service');
 const { normalizarCodigoMotivo } = require('../shared/utils/auditoriaSeveridad');
 const { endOfDayInTimezone, nowInTimezone, startOfDayInTimezone } = require('../shared/utils/dates');
+const { exigirTurnoVigente } = require('../shared/utils/cajaVigencia');
 const { buildPaginationMeta, parsePagination } = require('../shared/utils/pagination');
 const {
   enmascararDireccion,
@@ -152,6 +153,7 @@ async function cobrarFacturaPendiente(tx, user, pedido, metodoPago, montoRecibid
     transaction: tx,
   });
   if (!cajaAbierta) throw new BadRequestError('Abre una sesión de caja antes de liquidar el pedido.');
+  exigirTurnoVigente(cajaAbierta);
   const venta = await Venta.findOne({
     where: { id: pedido.ventaId, sucursalId: user.sucursalId, estado: EstadoVenta.PENDIENTE_COBRO },
     lock: tx.LOCK.UPDATE,
@@ -218,6 +220,7 @@ function formatearPedido(pedido, user, incluirHistorial = false) {
     clienteTelefono: mostrarContacto
       ? plain.clienteTelefonoSnapshot
       : enmascararTelefono(plain.clienteTelefonoSnapshot),
+    clienteTelefonoReferencia: mostrarContacto ? (plain.clienteTelefonoReferenciaSnapshot ?? null) : null,
     direccion: mostrarContacto
       ? plain.direccionSnapshot
       : enmascararDireccion(plain.direccionSnapshot),
@@ -531,6 +534,9 @@ class DomiciliosService {
     const { sucursalId } = user;
     const { page, limit, skip } = parsePagination(query.page, query.limit, 20, 50);
     const restringidoAPropios = soloVePropios(user);
+    const diaAsignacion = query.fechaAsignacion ?? nowInTimezone().toISODate();
+    const asignadosDesde = restringidoAPropios ? startOfDayInTimezone(diaAsignacion) : null;
+    const asignadosHasta = restringidoAPropios ? endOfDayInTimezone(diaAsignacion) : null;
 
     const where = { sucursalId };
 
@@ -539,6 +545,7 @@ class DomiciliosService {
         throw new ForbiddenError('Solo puedes consultar los pedidos asignados a tu usuario');
       }
       where.repartidorId = user.id;
+      where.asignadoEn = { [Op.between]: [asignadosDesde, asignadosHasta] };
     } else if (query.repartidorId) {
       where.repartidorId = Number(query.repartidorId);
     } else if (query.tomados === 'true') {
@@ -609,12 +616,12 @@ class DomiciliosService {
            )::int AS "pendientes_liquidar"
          FROM "pedidos_domicilio"
          WHERE "sucursal_id" = :sucursalId
-           ${restringidoAPropios ? 'AND "repartidor_id" = :repartidorId' : ''}
+           ${restringidoAPropios ? 'AND "repartidor_id" = :repartidorId AND "asignado_en" BETWEEN :asignadosDesde AND :asignadosHasta' : ''}
          GROUP BY "estado"`,
         {
           replacements: {
             sucursalId,
-            ...(restringidoAPropios ? { repartidorId: user.id } : {}),
+            ...(restringidoAPropios ? { repartidorId: user.id, asignadosDesde, asignadosHasta } : {}),
           },
           type: QueryTypes.SELECT,
         },
@@ -1517,6 +1524,7 @@ class DomiciliosService {
         if (!cajaAbierta) {
           throw new BadRequestError('Abre una sesión de caja antes de liquidar el pedido.');
         }
+        exigirTurnoVigente(cajaAbierta);
 
         // Bloqueo pesimista sobre el pedido para impedir doble liquidación concurrente
         const pedido = await PedidoDomicilio.findOne({

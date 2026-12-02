@@ -189,6 +189,7 @@ function calcularHuellaPublica(sucursalId, input) {
         tipoEntrega: input.tipoEntrega,
         zonaEntregaId: input.zonaEntregaId ?? null,
         telefono: normalizarTelefono(input.cliente?.telefono ?? ''),
+        telefonoReferencia: input.cliente?.telefonoReferencia,
         direccion: input.direccion?.trim() || null,
         metodoPagoEsperado: input.metodoPagoEsperado ?? MetodoPago.EFECTIVO,
         items: (input.items ?? []).map((i) => ({
@@ -388,10 +389,7 @@ class PublicPedidosService {
     if (yaExiste) return yaExiste;
 
     const esDelivery = input.tipoEntrega === 'DELIVERY';
-    const telefonoNorm = normalizarTelefono(input.cliente.telefono);
-    if (telefonoNorm.length < 8) {
-      throw new BadRequestError('Ingresa un número de teléfono válido de al menos 8 dígitos');
-    }
+    const { telefono: telefonoNorm, telefonoReferencia } = input.cliente;
 
     try {
       return await withTransaction(async (tx) => {
@@ -570,6 +568,7 @@ class PublicPedidosService {
             referenciaSnapshot: esDelivery ? direccionObj.referencia : null,
             clienteNombreSnapshot: cliente.nombre,
             clienteTelefonoSnapshot: cliente.telefono,
+            clienteTelefonoReferenciaSnapshot: telefonoReferencia,
             clienteNitSnapshot: input.cliente.nit?.trim() || cliente.nit || 'CF',
             observaciones: input.observaciones?.trim() || null,
             montoConQuePaga:

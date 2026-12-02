@@ -7,18 +7,9 @@ const { requirePermission } = require('../middlewares/authorize');
 const { validate } = require('../middlewares/validate');
 const { idPositivo, numeroDecimal, paginacionQuery } = require('../shared/validators/common.validators');
 const { round2 } = require('../shared/utils/tax');
-// Control dual: credenciales del supervisor (Administrador/Auditor) que autoriza abrir o cerrar.
-// Obligatorias para quien no tiene el permiso caja:autorizar (el servicio lo verifica).
-const autorizacionSchema = z
-    .object({
-    identifier: z.string().trim().min(2, 'Ingresa el usuario del supervisor').max(120),
-    password: z.string().min(1, 'Ingresa la contraseña del supervisor').max(128),
-})
-    .optional();
 const abrirCajaSchema = z.object({
     montoInicial: z.coerce.number().min(0, 'El monto inicial no puede ser negativo'),
     observaciones: z.string().trim().max(300).optional(),
-    autorizacion: autorizacionSchema,
 });
 const movimientoCajaSchema = z.object({
     tipo: z.enum(['INGRESO_MANUAL', 'EGRESO_MANUAL']),
@@ -38,10 +29,10 @@ const cerrarCajaSchema = z.object({
             .refine((monto) => round2(monto) === monto, 'Usa hasta dos decimales'),
     })).optional(),
     observacionesCierre: z.string().trim().max(300).optional(),
-    autorizacion: autorizacionSchema,
 });
 const router = Router();
 router.use(authenticate);
+router.get('/vigencia', requirePermission('caja:ver'), CajaController.vigencia);
 router.get('/actual', requirePermission('caja:ver', 'ventas:ver'), validate(z.object({
     incluirMovimientos: z.enum(['true', 'false']).optional(),
 }), 'query'), CajaController.actual);

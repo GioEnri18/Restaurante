@@ -117,6 +117,7 @@ PedidoDomicilio.init(
     referenciaSnapshot: { type: DataTypes.STRING(250), allowNull: true, field: 'referencia_snapshot' },
     clienteNombreSnapshot: { type: DataTypes.STRING(150), allowNull: false, field: 'cliente_nombre_snapshot' },
     clienteTelefonoSnapshot: { type: DataTypes.STRING(25), allowNull: false, field: 'cliente_telefono_snapshot' },
+    clienteTelefonoReferenciaSnapshot: { type: DataTypes.STRING(25), allowNull: true, field: 'cliente_telefono_referencia_snapshot' },
     clienteNitSnapshot: {
       type: DataTypes.STRING(25),
       allowNull: false,

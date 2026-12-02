@@ -259,12 +259,11 @@ describe('Módulo de Auditoría de investigación (PostgreSQL + API HTTP)', () =
   // 1. Instrumentación completa, contexto, correlación, rollback e inmutabilidad
   // ---------------------------------------------------------------------------
   it('registra contexto completo, impacto financiero, aprobador, severidad y correlacion_id en eventos críticos', async () => {
-    // 1. Apertura de caja del cajero autorizada por el auditor (control dual real)
+    // 1. Apertura de caja registrada a nombre del cajero.
     const sesion = await CajaService.abrirCaja(
       cajeroActor,
       {
         montoInicial: 1000,
-        autorizacion: { identifier: auditorActor.username, password: CLAVE_QA },
       },
       CLIENT_META,
     );
@@ -275,10 +274,11 @@ describe('Módulo de Auditoría de investigación (PostgreSQL + API HTTP)', () =
     });
     assert.ok(logApertura, 'Debe registrar APERTURA_CAJA');
     assert.equal(logApertura.actorRolCodigo, 'CAJERO');
-    assert.equal(logApertura.aprobadorId, auditorActor.id);
+    assert.equal(logApertura.aprobadorId, null);
+    assert.equal(logApertura.usuarioId, cajeroActor.id);
     assert.equal(logApertura.cajaSesionId, sesion.id);
     assert.equal(logApertura.severidad, SEVERIDADES_AUDITORIA.BAJA);
-    assert.equal(logApertura.codigoMotivo, CODIGOS_MOTIVO_AUDITORIA.AUTORIZACION_SUPERVISOR);
+    assert.equal(logApertura.codigoMotivo, null);
 
     // 2. Egreso manual alto (Q600 >= AUDIT_IMPACTO_ALTO_Q) -> severidad ALTA e impacto negativo
     await CajaService.registrarMovimiento(
@@ -412,7 +412,7 @@ describe('Módulo de Auditoría de investigación (PostgreSQL + API HTTP)', () =
       CLIENT_META,
     );
 
-    // 5. Cierre de caja exige cuadre exacto (bloquea excedente y faltante) y registra aprobador al cuadrar
+    // 5. Cierre de caja exige cuadre exacto y registra a quien cerró.
     const estadoCaja = await CajaService.obtenerCajaActual(sucursal.id, false);
     const esperadoEfectivo = Number(estadoCaja.montoEsperadoEfectivo);
 
@@ -423,7 +423,6 @@ describe('Módulo de Auditoría de investigación (PostgreSQL + API HTTP)', () =
           cajeroActor,
           {
             montoContadoEfectivo: Number((esperadoEfectivo + 25).toFixed(2)),
-            autorizacion: { identifier: auditorActor.username, password: CLAVE_QA },
           },
           CLIENT_META,
         ),
@@ -437,20 +436,18 @@ describe('Módulo de Auditoría de investigación (PostgreSQL + API HTTP)', () =
           cajeroActor,
           {
             montoContadoEfectivo: Math.max(0, Number((esperadoEfectivo - 75).toFixed(2))),
-            autorizacion: { identifier: auditorActor.username, password: CLAVE_QA },
           },
           CLIENT_META,
         ),
       (err) => err.statusCode === 400 && /faltante/i.test(err.message),
     );
 
-    // Cuadre exacto -> cierra correctamente y registra aprobador
+    // Cuadre exacto -> cierra sin un aprobador.
     await CajaService.cerrarCaja(
       cajeroActor,
       {
         montoContadoEfectivo: esperadoEfectivo,
-        observaciones: 'Arqueo exacto para QA',
-        autorizacion: { identifier: auditorActor.username, password: CLAVE_QA },
+        observacionesCierre: 'Arqueo exacto para QA',
       },
       CLIENT_META,
     );
@@ -459,10 +456,11 @@ describe('Módulo de Auditoría de investigación (PostgreSQL + API HTTP)', () =
       order: [['id', 'DESC']],
     });
     assert.ok(logCierre);
-    assert.equal(logCierre.aprobadorId, auditorActor.id);
+    assert.equal(logCierre.aprobadorId, null);
+    assert.equal(logCierre.usuarioId, cajeroActor.id);
     assert.equal(logCierre.severidad, SEVERIDADES_AUDITORIA.BAJA);
     assert.equal(Number(logCierre.impactoFinanciero), 0);
-    assert.equal(logCierre.codigoMotivo, CODIGOS_MOTIVO_AUDITORIA.AUTORIZACION_SUPERVISOR);
+    assert.equal(logCierre.codigoMotivo, null);
   });
 
   it('garantiza rollback atómico (sin logs huérfanos) y mantiene inmutabilidad APPEND-ONLY', async () => {
@@ -536,12 +534,11 @@ describe('Módulo de Auditoría de investigación (PostgreSQL + API HTTP)', () =
   // ---------------------------------------------------------------------------
   it('calcula /auditoria/resumen con alertas repetitivas, expone /:id correlacionado, aplica RBAC y exporta CSV', async () => {
     // Abrir un nuevo turno y disparar 3 anulaciones del mismo actor para activar alerta ANULACIONES_REPETIDAS_TURNO
-    // y 3 eventos con mismo aprobador sobre el mismo usuario para activar alerta APROBADOR_RECURRENTE
+    // y registrar aprobaciones de cortesía para activar APROBADOR_RECURRENTE.
     const sesion2 = await CajaService.abrirCaja(
       cajeroActor,
       {
         montoInicial: 200,
-        autorizacion: { identifier: auditorActor.username, password: CLAVE_QA },
       },
       CLIENT_META,
     );
@@ -572,15 +569,20 @@ describe('Módulo de Auditoría de investigación (PostgreSQL + API HTTP)', () =
       );
     }
 
-    // Cerrar sesion2 con el mismo supervisor -> ya lleva 4 aprobaciones del mismo auditor sobre el mismo cajero
     await CajaService.cerrarCaja(
       cajeroActor,
-      {
-        montoContadoEfectivo: 200,
-        autorizacion: { identifier: auditorActor.username, password: CLAVE_QA },
-      },
+      { montoContadoEfectivo: 200 },
       CLIENT_META,
     );
+    for (let i = 0; i < env.AUDIT_REPETICION_UMBRAL; i++) {
+      await AuditService.registrarEvento({
+        user: cajeroActor, clientMeta: CLIENT_META, cajaSesionId: sesion2.id, aprobadorId: auditorActor.id,
+      }, {
+        accion: ACCIONES_AUDITORIA.CORTESIA_APLICADA,
+        entidad: 'Venta',
+        motivo: 'Cortesía autorizada para prueba de auditoría',
+      });
+    }
 
     // Registrar un evento de GESTION_NOMINA en esta sucursal para verificar aislamiento
     await withTransaction(async (tx) => {
@@ -646,7 +648,7 @@ describe('Módulo de Auditoría de investigación (PostgreSQL + API HTTP)', () =
     assert.ok(resumen.cantidadReimpresiones >= 3, 'Debe contar al menos 3 reimpresiones');
     assert.ok(resumen.rankingUsuariosRiesgo.length > 0);
     assert.ok(
-      resumen.rankingAprobadores.some((a) => a.aprobadorId === auditorActor.id && a.totalAutorizaciones >= 4),
+      resumen.rankingAprobadores.some((a) => a.aprobadorId === auditorActor.id && a.totalAutorizaciones >= env.AUDIT_REPETICION_UMBRAL),
       'El auditor debe aparecer en el ranking de aprobadores',
     );
     assert.ok(

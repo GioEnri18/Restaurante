@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext } from 'react-router-dom';
 import { Wallet, Lock, Clock } from 'lucide-react';
 import { CajaSesionModel, PaginationMeta } from '../../models';
 import { cajaService } from '../../services/caja.service';
@@ -7,20 +7,20 @@ import { useAuthStore } from '../../store/auth.store';
 import { formatCurrency, formatDateTime } from '../../utils/formatters';
 import { AperturaCajaPanel } from '../components/caja/AperturaCajaPanel';
 import { ArqueoCierreModal } from '../components/caja/ArqueoCierreModal';
-import { AutorizacionSupervisor } from '../components/caja/AutorizacionSupervisorFields';
 import { HistorialCierresTable } from '../components/caja/HistorialCierresTable';
 import { MovimientosTurnoPanel } from '../components/caja/MovimientosTurnoPanel';
 import { ResumenCajaTurno } from '../components/caja/ResumenCajaTurno';
 import { Alert } from '../components/common/Alert';
 
 export const CajaPage: React.FC = () => {
+  const navigate = useNavigate();
+  const turnoVencidoDetectado = useOutletContext<boolean | undefined>();
+  const clearSession = useAuthStore((s) => s.clearSession);
   const canOpen = useAuthStore((s) => s.can('caja:abrir'));
   const canClose = useAuthStore((s) => s.can('caja:cerrar'));
   const canRegisterWaste = useAuthStore((s) => s.can('mermas:ver') && s.can('mermas:crear'));
   const esCajero = useAuthStore((s) => s.usuario?.rol?.codigo === 'CAJERO');
   const puedeVerHistorial = !esCajero;
-  // Control dual: sin caja:autorizar (p. ej. un cajero) se piden credenciales de un supervisor
-  const requiereAutorizacion = !useAuthStore((s) => s.can('caja:autorizar'));
 
   const [actual, setActual] = useState<CajaSesionModel | null>(null);
   const [historial, setHistorial] = useState<CajaSesionModel[]>([]);
@@ -55,17 +55,16 @@ export const CajaPage: React.FC = () => {
 
   useEffect(() => {
     void cargar(1);
-  }, [cargar]);
+  }, [cargar, turnoVencidoDetectado]);
 
   const handleAbrirCaja = async (
     montoInicial: number,
     observaciones?: string,
-    autorizacion?: AutorizacionSupervisor,
   ): Promise<boolean> => {
     setError(null);
     setSuccess(null);
     try {
-      await cajaService.abrir(montoInicial, observaciones, autorizacion);
+      await cajaService.abrir(montoInicial, observaciones);
       setSuccess('Turno de caja abierto correctamente. El punto de venta ya está habilitado.');
       await cargar(1);
       return true;
@@ -80,6 +79,11 @@ export const CajaPage: React.FC = () => {
     setSuccess(null);
     const cerrada = await cajaService.cerrar(payload);
     setCloseModal(false);
+    if (cerrada.requiereNuevoInicio) {
+      clearSession();
+      navigate('/login', { replace: true, state: { turnoVencidoCerrado: true } });
+      return;
+    }
     const totalCobros = cerrada.totalVentasEfectivo + cerrada.totalVentasTarjeta;
     const textoAnulaciones =
       cerrada.totalEgresos > 0 ? ` · Anulaciones: −${formatCurrency(cerrada.totalEgresos)}` : '';
@@ -106,7 +110,11 @@ export const CajaPage: React.FC = () => {
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-2xl font-extrabold text-slate-900">Caja del turno</h1>
-              {actual ? (
+              {actual?.turnoVencido ? (
+                <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-950">
+                  TURNO #{actual.id} PENDIENTE DE CIERRE
+                </span>
+              ) : actual ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-100 px-3 py-1 text-xs font-extrabold text-teal-800">
                   <span className="h-2 w-2 rounded-full bg-teal-700" aria-hidden="true" />
                   TURNO #{actual.id} ABIERTO
@@ -133,7 +141,7 @@ export const CajaPage: React.FC = () => {
 
         {actual && (
           <div className="flex flex-wrap gap-2.5">
-            {canRegisterWaste && (
+            {canRegisterWaste && !actual.turnoVencido && (
               <Link to="/mermas" className="inline-flex min-h-[46px] items-center rounded-xl border border-slate-300 px-4 text-sm font-bold text-slate-800 hover:bg-slate-50">
                 Registrar merma de hoy
               </Link>
@@ -154,6 +162,11 @@ export const CajaPage: React.FC = () => {
 
       {error && <Alert type="error" message={error} />}
       {success && <Alert type="success" message={success} />}
+      {actual?.turnoVencido && (
+        <Alert type="warning" message={esCajero
+          ? 'La caja es de un día anterior. Cuadra y cierra el turno para volver a iniciar sesión.'
+          : 'La caja es de un día anterior. Cuadra y cierra el turno para habilitar las operaciones de hoy.'} />
+      )}
 
       {actual?.domiciliosPendientesLiquidar &&
         (actual.domiciliosPendientesLiquidar.cantidad > 0 ||
@@ -164,8 +177,9 @@ export const CajaPage: React.FC = () => {
                 <p className="font-extrabold">
                   Hay {actual.domiciliosPendientesLiquidar.cantidad} entrega(s) a domicilio contra entrega
                   pendientes de liquidar ({formatCurrency(actual.domiciliosPendientesLiquidar.montoTotal)}).
-                  {actual.domiciliosPendientesLiquidar.bloquearCierre &&
-                    ' Debes liquidarlas antes de cerrar la caja.'}
+                  {actual.turnoVencido
+                    ? ' Podrás liquidarlas en el próximo turno.'
+                    : actual.domiciliosPendientesLiquidar.bloquearCierre && ' Debes liquidarlas antes de cerrar la caja.'}
                 </p>
               )}
               {actual.domiciliosPendientesLiquidar.enRutaCantidad > 0 && (
@@ -174,12 +188,12 @@ export const CajaPage: React.FC = () => {
                 </p>
               )}
             </div>
-            <Link
+            {!actual.turnoVencido && <Link
               to="/domicilios?pendientes=true"
               className="inline-flex min-h-[40px] items-center rounded-xl bg-amber-700 px-3.5 text-xs font-extrabold text-white hover:bg-amber-800"
             >
               Ir a liquidar entregas
-            </Link>
+            </Link>}
           </div>
         )}
 
@@ -188,7 +202,6 @@ export const CajaPage: React.FC = () => {
       ) : !actual ? (
         <AperturaCajaPanel
           canOpen={canOpen}
-          requiereAutorizacion={requiereAutorizacion}
           onAbrirCaja={handleAbrirCaja}
         />
       ) : (
@@ -210,7 +223,6 @@ export const CajaPage: React.FC = () => {
       <ArqueoCierreModal
         open={closeModal}
         actual={actual}
-        requiereAutorizacion={requiereAutorizacion}
         onClose={() => setCloseModal(false)}
         onConfirmarCierre={handleCerrarCaja}
       />

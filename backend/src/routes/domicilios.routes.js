@@ -133,6 +133,7 @@ const listarPedidosQuerySchema = z
   .object({
     ...paginacionQuery,
     ...rangoFechasQuery,
+    fechaAsignacion: rangoFechasQuery.fechaDesde,
     estado: z.enum(Object.values(EstadoPedidoDomicilio)).optional(),
     modalidadPago: z.enum(Object.values(ModalidadPagoDomicilio)).optional(),
     tipoEntrega: z.enum(['DELIVERY', 'LLEVAR']).optional(),

@@ -91,6 +91,14 @@ describe('Pruebas golden de huellas de idempotencia (SHA-256 inmutable)', () => 
       calcularHuellaPublica(1, { ...entrada, totalEsperado: 215 }),
       hash,
     );
+    const conReferencia = { ...entrada, cliente: { ...entrada.cliente, telefonoReferencia: '55987654' } };
+    const hashConReferencia = calcularHuellaPublica(1, conReferencia);
+    assert.notEqual(hashConReferencia, hash);
+    assert.equal(calcularHuellaPublica(1, { ...conReferencia, totalEsperado: 215 }), hashConReferencia);
+    assert.notEqual(calcularHuellaPublica(1, {
+      ...entrada,
+      cliente: { ...entrada.cliente, telefonoReferencia: '55987655' },
+    }), hashConReferencia);
   });
 
   it('calcularHuellaLiquidacion (Liquidación domicilio) mantiene hashes exactos', () => {

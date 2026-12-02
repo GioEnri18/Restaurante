@@ -131,6 +131,7 @@ export const domiciliosAdapter = {
       clienteNit: String(d.clienteNit ?? 'CF'),
       clienteBloqueadoWeb: Boolean(d.clienteBloqueadoWeb),
       clienteTelefono: String(d.clienteTelefono ?? ''),
+      clienteTelefonoReferencia: typeof d.clienteTelefonoReferencia === 'string' ? d.clienteTelefonoReferencia : null,
       direccion: typeof d.direccion === 'string' ? d.direccion : null,
       referencia: typeof d.referencia === 'string' ? d.referencia : null,
       observaciones: typeof d.observaciones === 'string' ? d.observaciones : null,

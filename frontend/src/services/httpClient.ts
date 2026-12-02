@@ -113,6 +113,9 @@ async function request<T>(
       if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/me')) {
         window.dispatchEvent(new CustomEvent('pos:unauthorized'));
       }
+      if (json?.error?.code === 'CAJA_TURNO_VENCIDO') {
+        window.dispatchEvent(new Event('pos:caja-turno-vencido'));
+      }
 
       throw new ApiError(
         json?.error?.message || `Error HTTP ${res.status}`,

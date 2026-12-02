@@ -98,7 +98,8 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
       empresaWeb: '',
       cliente: {
         nombre: 'Cliente Prueba',
-        telefono: '5511-0001',
+        telefono: '55110001',
+        telefonoReferencia: '55980001',
         nit: 'CF',
       },
       items: [{ platilloId: platillo.id, cantidad: 1 }],
@@ -287,7 +288,7 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
         null,
         construirPayloadPedido({
           captchaToken: 'token-ok',
-          cliente: { nombre: 'Ana Turnstile', telefono: '5511-1001', nit: 'CF' },
+          cliente: { nombre: 'Ana Turnstile', telefono: '55111001', telefonoReferencia: '55980002', nit: 'CF' },
           direccion: '1a Calle 1-01 Zona 1',
         }),
       );
@@ -312,7 +313,7 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
       '/public/pedidos',
       null,
       construirPayloadPedido({
-        cliente: { nombre: 'Luis Limite', telefono: '5511-2002', nit: 'CF' },
+        cliente: { nombre: 'Luis Limite', telefono: '55112002', telefonoReferencia: '55980002', nit: 'CF' },
         direccion: '5a Ave 8-10 Zona 4',
       }),
     );
@@ -320,13 +321,13 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
 
     const auditAntesRechazos = await AuditoriaLog.count({ where: { sucursalId: sucursal.id } });
 
-    // 2. Exceder límite de pendientes por teléfono normalizado (+502 5511 2002) -> 429 genérico
+    // 2. Exceder límite con el mismo teléfono principal y otra referencia -> 429 genérico
     const rLimPendTel = await api(
       'POST',
       '/public/pedidos',
       null,
       construirPayloadPedido({
-        cliente: { nombre: 'Luis Limite', telefono: '+502 5511 2002', nit: 'CF' },
+        cliente: { nombre: 'Luis Limite', telefono: '55112002', telefonoReferencia: '55112004', nit: 'CF' },
         direccion: 'Otra Calle 99 Zona 9',
       }),
     );
@@ -347,7 +348,7 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
       '/public/pedidos',
       null,
       construirPayloadPedido({
-        cliente: { nombre: 'Luis Limite', telefono: '5511-2002', nit: 'CF' },
+        cliente: { nombre: 'Luis Limite', telefono: '55112002', telefonoReferencia: '55980002', nit: 'CF' },
         direccion: 'Otra Calle 100 Zona 9',
       }),
     );
@@ -360,7 +361,7 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
       '/public/pedidos',
       null,
       construirPayloadPedido({
-        cliente: { nombre: 'Otro Cliente', telefono: '5511-3003', nit: 'CF' },
+        cliente: { nombre: 'Otro Cliente', telefono: '55113003', telefonoReferencia: '55980002', nit: 'CF' },
         direccion: '  5A   AVE   8-10   ZONA 4  ',
       }),
     );
@@ -374,7 +375,7 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
       '/public/pedidos',
       null,
       construirPayloadPedido({
-        cliente: { nombre: 'Cliente Nuevo', telefono: '5511-4004', nit: 'CF' },
+        cliente: { nombre: 'Cliente Nuevo', telefono: '55114004', telefonoReferencia: '55980002', nit: 'CF' },
         direccion: 'Boulevard Vista Hermosa 12-00',
       }),
     );
@@ -447,7 +448,7 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
       '/public/pedidos',
       null,
       construirPayloadPedido({
-        cliente: { nombre: 'Cliente Bloqueable', telefono: '5511-5005', nit: 'CF' },
+        cliente: { nombre: 'Cliente Bloqueable', telefono: '55115005', telefonoReferencia: '55980002', nit: 'CF' },
         direccion: 'Calzada Roosevelt 10-10',
       }),
     );
@@ -480,7 +481,7 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
       '/public/pedidos',
       null,
       construirPayloadPedido({
-        cliente: { nombre: 'Cliente Bloqueable', telefono: '5511-5005', nit: 'CF' },
+        cliente: { nombre: 'Cliente Bloqueable', telefono: '55115005', telefonoReferencia: '55980002', nit: 'CF' },
         direccion: 'Calzada Roosevelt 10-10',
       }),
     );
@@ -503,7 +504,7 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
       Array.from({ length: 6 }, (_, idx) =>
         PublicPedidosService.crearPedidoPublico(
           construirPayloadPedido({
-            cliente: { nombre: `Concurrente Tel ${idx}`, telefono: '5599-1101', nit: 'CF' },
+            cliente: { nombre: `Concurrente Tel ${idx}`, telefono: '55991101', telefonoReferencia: '55980002', nit: 'CF' },
             direccion: `Calle Tel Unica ${idx + 1} Zona 10`,
           }),
           CLIENT_META,
@@ -536,7 +537,7 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
       variantesDir.map((dir, idx) =>
         PublicPedidosService.crearPedidoPublico(
           construirPayloadPedido({
-            cliente: { nombre: `Concurrente Dir ${idx}`, telefono: `5599-220${idx}`, nit: 'CF' },
+            cliente: { nombre: `Concurrente Dir ${idx}`, telefono: `5599220${idx}`, telefonoReferencia: '55980002', nit: 'CF' },
             direccion: dir,
           }),
           CLIENT_META,
@@ -563,7 +564,7 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
       Array.from({ length: 7 }, (_, idx) =>
         PublicPedidosService.crearPedidoPublico(
           construirPayloadPedido({
-            cliente: { nombre: `Concurrente Global ${idx}`, telefono: `5599-330${idx}`, nit: 'CF' },
+            cliente: { nombre: `Concurrente Global ${idx}`, telefono: `5599330${idx}`, telefonoReferencia: '55980002', nit: 'CF' },
             direccion: `Diagonal Global ${idx + 1} Zona 14`,
           }),
           CLIENT_META,
@@ -587,7 +588,7 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
     const claveIdempConcurrente = crypto.randomUUID();
     const payloadIdemp = construirPayloadPedido({
       idempotencyKey: claveIdempConcurrente,
-      cliente: { nombre: 'Idemp Paralelo', telefono: '5599-4499', nit: 'CF' },
+      cliente: { nombre: 'Idemp Paralelo', telefono: '55994499', telefonoReferencia: '55980002', nit: 'CF' },
       direccion: 'Boulevard Idempotente 9-99',
     });
 
@@ -596,28 +597,28 @@ describe('Anti-abuso del portal público de pedidos (PostgreSQL + API HTTP)', ()
       PublicPedidosService.crearPedidoPublico(payloadIdemp, CLIENT_META),
       PublicPedidosService.crearPedidoPublico(
         construirPayloadPedido({
-          cliente: { nombre: 'Cruce 1', telefono: '5599-4401', nit: 'CF' },
+          cliente: { nombre: 'Cruce 1', telefono: '55994401', telefonoReferencia: '55980002', nit: 'CF' },
           direccion: 'Boulevard Cruzado B 2-02',
         }),
         CLIENT_META,
       ),
       PublicPedidosService.crearPedidoPublico(
         construirPayloadPedido({
-          cliente: { nombre: 'Cruce 2', telefono: '5599-4402', nit: 'CF' },
+          cliente: { nombre: 'Cruce 2', telefono: '55994402', telefonoReferencia: '55980002', nit: 'CF' },
           direccion: 'Boulevard Cruzado A 1-01',
         }),
         CLIENT_META,
       ),
       PublicPedidosService.crearPedidoPublico(
         construirPayloadPedido({
-          cliente: { nombre: 'Cruce 3', telefono: '5599-4402', nit: 'CF' },
+          cliente: { nombre: 'Cruce 3', telefono: '55994402', telefonoReferencia: '55980002', nit: 'CF' },
           direccion: 'Boulevard Cruzado B 2-02',
         }),
         CLIENT_META,
       ),
       PublicPedidosService.crearPedidoPublico(
         construirPayloadPedido({
-          cliente: { nombre: 'Cruce 4', telefono: '5599-4401', nit: 'CF' },
+          cliente: { nombre: 'Cruce 4', telefono: '55994401', telefonoReferencia: '55980002', nit: 'CF' },
           direccion: 'Boulevard Cruzado A 1-01',
         }),
         CLIENT_META,

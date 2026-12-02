@@ -185,7 +185,7 @@ describe('DomiciliosBell (campana de órdenes nuevas + sonido + navegación)', (
 
     render(<MemoryRouter><DomiciliosBell /></MemoryRouter>);
     await screen.findByRole('button', { name: 'Pedidos disponibles para repartir (1)' });
-    expect(sonido).toHaveBeenCalledOnce();
+    await waitFor(() => expect(sonido).toHaveBeenCalledOnce());
     expect(repetir).toHaveBeenCalledWith(expect.any(Function), 1000);
     expect(listarCaja).not.toHaveBeenCalled();
     window.dispatchEvent(new Event(DOMICILIOS_UPDATED_EVENT));

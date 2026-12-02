@@ -1,114 +1,100 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { isAbortError } from '../../../services/httpClient';
-import { inventarioService, type BalanceIngrediente } from '../../../services/inventario.service';
-import { formatCurrency } from '../../../utils/formatters';
-import { rangoActual } from '../../../utils/periodos';
+import { inventarioService } from '../../../services/inventario.service';
 import { Alert } from '../common/Alert';
 import { Pagination } from '../common/Pagination';
-import { ResumenIngredientePanel } from './ResumenIngredientePanel';
 
-const cantidades = new Intl.NumberFormat('es-GT', { maximumFractionDigits: 4 });
-const peso = (oz: number | null) => oz === null ? '—' : `${cantidades.format(oz)} oz`;
-const dinero = (q: number | null) => q === null ? '—' : formatCurrency(q);
-const boton = 'min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50 aria-pressed:bg-brand-50 aria-pressed:text-brand-800';
-const periodos = [
-  { id: 'semana', texto: 'Semana' },
-  { id: 'quincena', texto: 'Quincena' },
-  { id: 'mes', texto: 'Mes' },
-] as const;
+const peso = new Intl.NumberFormat('es-GT', { maximumFractionDigits: 4 });
+const piezas = new Intl.NumberFormat('es-GT', { maximumFractionDigits: 2 });
 
 export function BalanceProductosPanel() {
-  const [periodo, setPeriodo] = useState<(typeof periodos)[number]['id'] | 'personalizado'>('semana');
-  const [rango, setRango] = useState(() => rangoActual('semana'));
   const [busqueda, setBusqueda] = useState('');
   const filtro = useDebouncedValue(busqueda.trim(), 300);
   const [pagina, setPagina] = useState(1);
-  const [detalle, setDetalle] = useState<BalanceIngrediente | null>(null);
-  const [resultado, setResultado] = useState<Awaited<ReturnType<typeof inventarioService.balanceIngredientes>>>();
+  const [conteos, setConteos] = useState<Record<number, string>>({});
+  const [resultado, setResultado] = useState<Awaited<ReturnType<typeof inventarioService.listarExistencias>>>();
   const [error, setError] = useState<string | null>(null);
-  const valido = Boolean(rango.desde && rango.hasta && rango.desde <= rango.hasta);
 
   useEffect(() => {
-    if (!valido || detalle) return;
     const ctl = new AbortController();
     setResultado(undefined);
     setError(null);
-    void inventarioService.balanceIngredientes(pagina, filtro, rango.desde, rango.hasta, ctl.signal)
-      .then(setResultado)
+    void inventarioService.listarExistencias(pagina, filtro, false, ctl.signal)
+      .then((datos) => {
+        if (!ctl.signal.aborted) setResultado(datos);
+      })
       .catch((err: unknown) => {
-        if (!isAbortError(err)) setError(err instanceof Error ? err.message : 'No se pudo cargar el balance.');
+        if (!ctl.signal.aborted && !isAbortError(err)) {
+          setError(err instanceof Error ? err.message : 'No se pudo cargar el balance.');
+        }
       });
     return () => ctl.abort();
-  }, [pagina, filtro, rango, valido, detalle]);
-
-  if (detalle) return (
-    <div className="space-y-3">
-      <button type="button" className={`inline-flex items-center gap-1 ${boton}`} onClick={() => setDetalle(null)}>
-        <ChevronLeft size={16} aria-hidden="true" /> Volver al balance
-      </button>
-      <ResumenIngredientePanel ingredienteInicial={detalle} rangoInicial={rango} />
-    </div>
-  );
+  }, [pagina, filtro]);
 
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="text-lg font-extrabold text-slate-900">Balance por producto</h2>
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Período del balance">
-          {periodos.map(({ id, texto }) => (
-            <button key={id} type="button" className={boton} aria-pressed={periodo === id} onClick={() => {
-              setPeriodo(id); setRango(rangoActual(id)); setPagina(1);
-            }}>{texto}</button>
-          ))}
-        </div>
-        {(['desde', 'hasta'] as const).map((campo) => (
-          <label key={campo} className="flex flex-col gap-1 text-xs font-bold capitalize">
-            {campo}
-            <input type="date" className="min-h-10 rounded-lg border border-slate-300 px-2 text-sm" value={rango[campo]}
-              onChange={(event) => { setPeriodo('personalizado'); setRango({ ...rango, [campo]: event.target.value }); setPagina(1); }} />
-          </label>
-        ))}
-        <label className="relative min-w-48 flex-1">
-          <span className="sr-only">Buscar producto por nombre o código</span>
-          <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3 text-slate-500" />
-          <input type="search" maxLength={80} value={busqueda} placeholder="Buscar producto, ej. aguacate"
-            className="min-h-10 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-sm"
-            onChange={(event) => { setBusqueda(event.target.value); setPagina(1); }} />
-        </label>
-      </div>
-      {!valido ? <Alert type="warning" message="Selecciona una fecha inicial y una final en orden." /> : error ? (
-        <Alert type="error" message={error} />
-      ) : !resultado ? <p role="status" className="text-sm text-slate-600">Cargando balance…</p> : resultado.items.length === 0 ? (
+      <p className="text-sm text-slate-600">
+        La existencia ya incluye compras, ventas, mermas y ajustes. La diferencia es el conteo físico menos ese saldo.
+        Los conteos se conservan mientras estés en esta vista.
+      </p>
+      <label className="relative block max-w-lg">
+        <span className="sr-only">Buscar producto</span>
+        <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3 text-slate-500" />
+        <input type="search" maxLength={80} value={busqueda} placeholder="Buscar producto"
+          className="min-h-10 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-sm"
+          onChange={(event) => { setBusqueda(event.target.value); setPagina(1); }} />
+      </label>
+      {error ? <Alert type="error" message={error} /> : !resultado ? (
+        <p role="status" className="text-sm text-slate-600">Cargando balance…</p>
+      ) : resultado.items.length === 0 ? (
         <p className="text-sm text-slate-600">No se encontraron productos.</p>
       ) : (
         <>
           <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full whitespace-nowrap text-left text-sm [&_td]:px-3 [&_td]:py-3 [&_th]:p-3">
+            <table className="w-full text-left text-sm [&_td]:px-3 [&_td]:py-3 [&_th]:p-3">
               <thead className="bg-slate-100"><tr>
-                {['Producto', 'Existencia', 'Piezas actuales (aprox.)', 'Costo actual / lb', 'Compras del período', 'Promedio de compra / lb', 'Consumo y costo', 'Merma y costo'].map((texto) =>
+                {['Producto', 'Existencia', 'Producto físico', 'Diferencia'].map((texto) =>
                   <th key={texto} scope="col">{texto}</th>)}
               </tr></thead>
               <tbody>
-                {resultado.items.map((i) => (
-                  <tr key={i.id} className="border-t border-slate-100">
-                    <td><button type="button" onClick={() => setDetalle(i)} className="font-bold text-brand-800 hover:underline">{i.nombre}</button>
-                      <div className="text-xs text-slate-500">{i.codigo}{i.activo ? '' : ' · Inactivo'}</div></td>
-                    <td><strong>{peso(i.stockActualOz)}</strong> · {dinero(i.valorActual)}
-                      <div className="text-xs text-slate-500">Al cierre {peso(i.stockCierreOz)}</div></td>
-                    <td>{i.piezasActualesEstimadas == null ? '—' : cantidades.format(i.piezasActualesEstimadas)}</td>
-                    <td>{dinero(i.costoActualLb)}</td>
-                    <td>{peso(i.comprasOz)} · {dinero(i.costoCompras)}</td>
-                    <td><strong>{dinero(i.costoMedioCompraLb)}</strong>
-                      {i.primerPrecioLb !== null && i.primerPrecioLb !== i.ultimoPrecioLb && (
-                        <div className="text-xs text-slate-500">{dinero(i.primerPrecioLb)} → {dinero(i.ultimoPrecioLb)}</div>
-                      )}</td>
-                    <td>{peso(i.consumoOz)} · {dinero(i.costoConsumo)}
-                      {i.reintegroOz > 0 && <div className="text-xs text-slate-500">Reintegrado {peso(i.reintegroOz)}</div>}</td>
-                    <td className={i.mermaOz ? 'font-semibold text-rose-700' : ''}>{peso(i.mermaOz)} · {dinero(i.costoMerma)}</td>
-                  </tr>
-                ))}
+                {resultado.items.map((producto) => {
+                  const ozPorPieza = producto.ozPorUnidad ?? 0;
+                  const porPiezas = ozPorPieza > 0;
+                  const unidad = porPiezas ? 'piezas' : 'oz';
+                  const formato = porPiezas ? piezas : peso;
+                  const decimales = porPiezas ? 2 : 4;
+                  const saldo = Number((porPiezas ? producto.stockActualOz / ozPorPieza : producto.stockActualOz).toFixed(decimales));
+                  const conteo = conteos[producto.id] ?? '';
+                  const numero = conteo.replace(',', '.');
+                  const valido = /^\d+(?:\.\d{0,4})?$/.test(numero) && Number.isFinite(Number(numero));
+                  const diferencia = valido ? Number((Number(numero) - saldo).toFixed(decimales)) : null;
+
+                  return (
+                    <tr key={producto.id} className="border-t border-slate-100">
+                      <th scope="row" className="font-bold text-slate-900">{producto.nombre}
+                        <span className="block text-xs font-normal text-slate-500">{producto.codigo}</span>
+                      </th>
+                      <td className="whitespace-nowrap font-semibold">{formato.format(saldo)} {unidad}{porPiezas ? ' aprox.' : ''}</td>
+                      <td>
+                        <input type="text" inputMode="decimal" maxLength={14} value={conteo}
+                          aria-label={`Conteo físico de ${producto.nombre} en ${unidad}`}
+                          aria-invalid={Boolean(conteo && !valido)}
+                          placeholder={unidad}
+                          className="min-h-10 w-24 rounded-lg border border-slate-300 px-2 text-sm aria-invalid:border-rose-600"
+                          onChange={(event) => {
+                            const valor = event.target.value;
+                            setConteos((prev) => ({ ...prev, [producto.id]: valor }));
+                          }} />
+                      </td>
+                      <td className="whitespace-nowrap font-semibold">
+                        {diferencia === null ? '—' : `${diferencia > 0 ? '+' : ''}${formato.format(diferencia || 0)} ${unidad}`}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

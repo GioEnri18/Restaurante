@@ -250,6 +250,7 @@ export const domiciliosService = {
       tomados?: boolean;
       fechaDesde?: string;
       fechaHasta?: string;
+      fechaAsignacion?: string;
       desde?: string;
     } = {},
     signal?: AbortSignal,
@@ -273,6 +274,7 @@ export const domiciliosService = {
       tomados: filtros.tomados ? 'true' : undefined,
       fechaDesde: filtros.fechaDesde || undefined,
       fechaHasta: filtros.fechaHasta || undefined,
+      fechaAsignacion: filtros.fechaAsignacion || undefined,
       desde: filtros.desde || undefined,
     });
     const res = (await httpClient.get<unknown[]>(`/domicilios/pedidos${qs}`, {

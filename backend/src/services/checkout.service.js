@@ -34,6 +34,7 @@ const { BadRequestError, ConflictError, NotFoundError } = require('../shared/err
 const { AuditService } = require('../shared/services/audit.service');
 const { UnitConversionService } = require('../shared/services/unitConversion.service');
 const { calcularDesgloseIvaIncluido, round2, round4 } = require('../shared/utils/tax');
+const { exigirTurnoVigente } = require('../shared/utils/cajaVigencia');
 const { cantidadRecetaOz } = require('../shared/utils/receta');
 const {
   resolverPrecioYNotasItem,
@@ -185,6 +186,7 @@ class CheckoutService {
           'No se permite vender sin caja abierta. Solicita abrir una sesión de caja primero.',
         );
       }
+      exigirTurnoVigente(cajaAbierta);
     }
 
     // 2. Validar y ocupar mesa si el servicio elegido es MESA

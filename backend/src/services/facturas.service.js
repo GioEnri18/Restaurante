@@ -9,6 +9,7 @@ const { endOfDayInTimezone, startOfDayInTimezone, toIsoDateInTimezone } = requir
 const { buildPaginationMeta, parsePagination } = require('../shared/utils/pagination');
 const { patronContiene } = require('../shared/utils/busqueda');
 const { round2, round4 } = require('../shared/utils/tax');
+const { exigirTurnoVigente } = require('../shared/utils/cajaVigencia');
 async function alcanceTurnoCajero(user, transaction) {
     if (user?.rolCodigo !== 'CAJERO') return null;
     const turno = await CajaSesion.findOne({
@@ -243,6 +244,7 @@ class FacturasService {
             if (!cajaAbierta) {
                 throw new BadRequestError('No se puede anular una factura sin una caja abierta. Abre una sesión de caja primero.');
             }
+            exigirTurnoVigente(cajaAbierta);
         }
         // 2. Consultar factura y venta asociada
         const factura = await Factura.findOne({
@@ -273,6 +275,7 @@ class FacturasService {
                 if (!cajaAbierta) {
                     throw new BadRequestError('No se puede anular una factura sin una caja abierta. Abre una sesión de caja primero.');
                 }
+                exigirTurnoVigente(cajaAbierta);
             } else {
                 cajaAbierta = await CajaSesion.findOne({
                     where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },

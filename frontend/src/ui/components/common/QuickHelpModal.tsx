@@ -27,9 +27,9 @@ const GUIAS_POR_RUTA: Record<string, GuiaSeccion> = {
     resumen: 'Aquí controlas el efectivo que entra y sale durante el turno.',
     pasos: [
       'Al iniciar el día, ingresa el fondo inicial de efectivo en gaveta (ej. Q500.00) y abre turno.',
-      'Si eres Cajero, un Administrador o Auditor ingresará su usuario y contraseña para autorizar la apertura o el cierre.',
       'Durante el turno puedes registrar entradas o salidas manuales (por ejemplo pago a repartidor o compra menor).',
-      'Al terminar, cuenta el efectivo físico, usa «Cuadrar y cerrar turno» y revisa si el cuadre está exacto.',
+      'Al terminar, cuenta el efectivo, concilia los vouchers y confirma en «Cuadrar y cerrar turno».',
+      'La caja vence a medianoche. Si queda pendiente de cierre, ciérrala y vuelve a iniciar sesión.',
     ],
   },
   '/facturas': {

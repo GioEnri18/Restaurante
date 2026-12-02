@@ -1,10 +1,11 @@
 const jwt = require('jsonwebtoken');
 const { JWT_ALGORITHM } = require('../config/constants');
 const { env } = require('../config/env');
-const { Rol, Sucursal, Usuario } = require('../models');
+const { CajaSesion, EstadoCaja, Rol, Sucursal, Usuario } = require('../models');
 const { obtenerPermisosEfectivos } = require('../services/permisos.service');
 const { UnauthorizedError } = require('../shared/errors/AppError');
 const { PermisosCache } = require('../shared/services/permisosCache');
+const { exigirTurnoVigente } = require('../shared/utils/cajaVigencia');
 const { resolverCredencial } = require('../shared/utils/credenciales');
 
 /**
@@ -77,6 +78,19 @@ async function authenticate(req, _res, next) {
       vistaInicial: usuario.rol.vistaInicial,
       permisos,
     };
+
+    if (req.user.rolCodigo === 'CAJERO' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      const ruta = req.originalUrl.split('?')[0].replace(/\/+$/, '').toLowerCase();
+      const prefijo = env.API_PREFIX.replace(/\/+$/, '').toLowerCase();
+      const permiteCierre = req.method === 'POST' && [`${prefijo}/caja/cerrar`, `${prefijo}/auth/logout`].includes(ruta);
+      if (!permiteCierre) {
+        const turno = await CajaSesion.findOne({
+          where: { sucursalId: req.user.sucursalId, estado: EstadoCaja.ABIERTA },
+          attributes: ['fechaApertura'],
+        });
+        if (turno) exigirTurnoVigente(turno);
+      }
+    }
 
     next();
   } catch (error) {

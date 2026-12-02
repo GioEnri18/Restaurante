@@ -13,6 +13,11 @@ function buildSessionCookieOptions() {
   };
 }
 
+function limpiarCookieSesion(res) {
+  const { maxAge: _ignored, ...clearOptions } = buildSessionCookieOptions();
+  res.clearCookie(env.AUTH_COOKIE_NAME, clearOptions);
+}
+
 class AuthController {
   static async login(req, res, next) {
     try {
@@ -39,8 +44,7 @@ class AuthController {
       await AuthService.logout(req.user, req.clientMeta);
 
       // Limpiar la cookie httpOnly de sesión con las mismas banderas de seguridad
-      const { maxAge: _ignored, ...clearOptions } = buildSessionCookieOptions();
-      res.clearCookie(env.AUTH_COOKIE_NAME, clearOptions);
+      limpiarCookieSesion(res);
 
       res.status(200).json({ ok: true, data: { message: 'Sesión cerrada correctamente' } });
     } catch (error) {
@@ -58,4 +62,4 @@ class AuthController {
   }
 }
 
-module.exports = { AuthController };
+module.exports = { AuthController, limpiarCookieSesion };

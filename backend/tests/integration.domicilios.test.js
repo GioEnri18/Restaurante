@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { Settings } = require('luxon');
 
 const { ACCIONES_AUDITORIA, CODIGOS_MOTIVO_AUDITORIA, SEVERIDADES_AUDITORIA } = require('../src/config/constants');
 const { connectDatabase, disconnectDatabase, sequelize } = require('../src/config/database');
@@ -10,6 +11,7 @@ const { env } = require('../src/config/env');
 const {
   AuditoriaLog,
   CajaMovimiento,
+  CajaSesion,
   Categoria,
   Comanda,
   Compra,
@@ -463,6 +465,18 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(rep2Listado.status, 200);
     assert.equal(rep2Listado.body.data.some((p) => p.id === pedido.id), false);
 
+    const asignadoHoy = (await PedidoDomicilio.findByPk(pedido.id)).asignadoEn;
+    const ayer = nowInTimezone().minus({ days: 1 });
+    await PedidoDomicilio.update({ asignadoEn: ayer.toJSDate() }, { where: { id: pedido.id } });
+    const misPedidosHoy = await api('GET', '/domicilios/pedidos', repartidor1.jwt);
+    assert.equal(misPedidosHoy.status, 200);
+    assert.equal(misPedidosHoy.body.data.some((p) => p.id === pedido.id), false);
+    const misPedidosAyer = await api('GET', `/domicilios/pedidos?fechaAsignacion=${ayer.toISODate()}`, repartidor1.jwt);
+    assert.equal(misPedidosAyer.status, 200);
+    assert.ok(misPedidosAyer.body.data.some((p) => p.id === pedido.id));
+    assert.ok(misPedidosAyer.body.resumen.porEstado.EN_RUTA > 0);
+    await PedidoDomicilio.update({ asignadoEn: asignadoHoy }, { where: { id: pedido.id } });
+
     const rep2Detalle = await api('GET', `/domicilios/pedidos/${pedido.id}`, repartidor2.jwt);
     assert.equal(rep2Detalle.status, 403);
 
@@ -629,7 +643,16 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
 
     // 3. PREPAGADO -> EN_RUTA -> FALLIDO con autorización de supervisor:
     // anula factura reintegrando stock + crea merma PEDIDO_NO_ENTREGADO (efecto neto = -8 oz)
-    const stockAntesPrep = Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz);
+    const ingredienteEscaso = await Ingrediente.create({
+      sucursalId: sucursal.id, codigo: 'MERMA-QA', nombre: 'Ingrediente con déficit',
+      stockActualOz: 2, costoPromedioOz: 2.5,
+    });
+    const platoMerma = await Platillo.create({
+      sucursalId: sucursal.id, categoriaId: categoria.id, sku: 'MERMA-QA', nombre: 'Platillo QA con déficit',
+      precioVenta: 80, disponible: true, activo: true,
+    });
+    await RecetaIngrediente.create({ platilloId: platoMerma.id, ingredienteId: ingredienteEscaso.id, cantidadOz: 8 });
+    const stockAntesPrep = 2;
     const pPrep = await DomiciliosService.crearPedido(
       cajero.actor,
       {
@@ -640,11 +663,11 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
         montoRecibido: 95,
         cliente: { nombre: 'Cliente Fallido', telefono: '5500-9902' },
         direccionNueva: { direccion: '8a Av 3-30 Zona 10' },
-        items: [{ platilloId: platillo.id, cantidad: 1 }],
+        items: [{ platilloId: platoMerma.id, cantidad: 1 }],
       },
       CLIENT_META,
     );
-    assert.equal(Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz), stockAntesPrep - 8);
+    assert.equal(Number((await Ingrediente.findByPk(ingredienteEscaso.id)).stockActualOz), stockAntesPrep - 8);
 
     await DomiciliosService.actualizarEstado(chef.actor, pPrep.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.EN_PREPARACION }, CLIENT_META);
     await DomiciliosService.actualizarEstado(chef.actor, pPrep.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.LISTO }, CLIENT_META);
@@ -669,7 +692,7 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(conSup.body.data.mermaGenerada, true);
 
     // Stock neto = stockAntesPrep - 8 (reintegro +8 y merma -8 => sin doble descuento!)
-    assert.equal(Number((await Ingrediente.findByPk(ingrediente.id)).stockActualOz), stockAntesPrep - 8);
+    assert.equal(Number((await Ingrediente.findByPk(ingredienteEscaso.id)).stockActualOz), stockAntesPrep - 8);
 
     const facturaAnulada = await Factura.findOne({ where: { ventaId: pPrep.pedido.ventaId } });
     assert.equal(facturaAnulada.estado, EstadoFactura.ANULADA);
@@ -697,6 +720,25 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.ok(accionesCorr.has(ACCIONES_AUDITORIA.REGISTRO_MERMA));
     const logMerma = logsCorrelacionados.find((l) => l.accion === ACCIONES_AUDITORIA.REGISTRO_MERMA);
     assert.equal(logMerma.codigoMotivo, CODIGOS_MOTIVO_AUDITORIA.PEDIDO_NO_ENTREGADO);
+
+    const segundo = await DomiciliosService.crearPedido(cajero.actor, {
+      idempotencyKey: crypto.randomUUID(), zonaEntregaId: zonaActiva.id,
+      modalidadPago: ModalidadPagoDomicilio.PREPAGADO, metodoPago: MetodoPago.EFECTIVO, montoRecibido: 95,
+      cliente: { nombre: 'Cliente QA Anulado', telefono: '55009903' },
+      direccionNueva: { direccion: '8a Av 3-30 Zona 10' },
+      items: [{ platilloId: platoMerma.id, cantidad: 1 }],
+    }, CLIENT_META);
+    await DomiciliosService.actualizarEstado(chef.actor, segundo.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.EN_PREPARACION }, CLIENT_META);
+    const segundaFactura = await Factura.findOne({ where: { ventaId: segundo.pedido.ventaId } });
+    await FacturasService.anular(admin.actor, segundaFactura.id, {
+      motivo: 'Anulación sin devolución de ingredientes', reintegrarInventario: false,
+    }, CLIENT_META);
+    await DomiciliosService.actualizarEstado(admin.actor, segundo.pedido.id, {
+      estadoNuevo: EstadoPedidoDomicilio.CANCELADO, motivo: 'El pedido preparado se descartó',
+    }, CLIENT_META);
+    const segundaMerma = await Merma.findOne({ where: { pedidoDomicilioId: segundo.pedido.id } });
+    assert.equal(Number(segundaMerma.cantidadOz), 8);
+    assert.equal(Number((await Ingrediente.findByPk(ingredienteEscaso.id)).stockActualOz), stockAntesPrep - 16);
   });
 
   it('permite pedidos desde menú público sin login (Para llevar), seguimiento sin PII, confirmación en POS y liquidación LLEVAR', async () => {
@@ -716,16 +758,28 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
 
     // 2. Crear pedido público PARA LLEVAR (sin dirección ni zona, costo envío Q 0.00)
     const idemPub = crypto.randomUUID();
-    const creadoPub = await api('POST', '/public/pedidos', null, {
+    const pedidoWeb = {
       idempotencyKey: idemPub,
       codigoSucursal: sucursal.codigo,
       tipoEntrega: 'LLEVAR',
       metodoPagoEsperado: MetodoPago.EFECTIVO,
       formIniciadoEn: Date.now() - 10_000,
-      cliente: { nombre: 'Sofía Castillo', telefono: '5522-9911', nit: 'CF' },
+      cliente: { nombre: 'Sofía Castillo', telefono: '55229911', telefonoReferencia: '55987654', nit: 'CF' },
       items: [{ platilloId: platillo.id, cantidad: 1, notas: 'Bien cocido' }],
       observaciones: 'Paso en 20 min',
-    });
+    };
+    for (const cambio of [
+      { telefono: '5522991' },
+      { telefonoReferencia: undefined },
+      { telefonoReferencia: '+50255987654' },
+    ]) {
+      const invalido = await api('POST', '/public/pedidos', null, {
+        ...pedidoWeb,
+        cliente: { ...pedidoWeb.cliente, ...cambio },
+      });
+      assert.equal(invalido.status, 400);
+    }
+    const creadoPub = await api('POST', '/public/pedidos', null, pedidoWeb);
     assert.equal(creadoPub.status, 201, `Error crearPedidoPublico: ${JSON.stringify(creadoPub.body)}`);
     const seg = creadoPub.body.data;
     assert.equal(seg.tipoEntrega, 'LLEVAR');
@@ -734,12 +788,14 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(seg.total, 80);
     assert.equal(seg.estado, EstadoPedidoDomicilio.NUEVO);
     assert.ok(seg.trackingToken && seg.trackingToken.length >= 16);
+    assert.ok(!JSON.stringify(seg).includes('55987654'));
 
     // 3. Seguimiento público sin JWT y sin PII (nunca teléfono en claro)
     const segRes = await api('GET', `/public/pedidos/${seg.trackingToken}`, null);
     assert.equal(segRes.status, 200);
     assert.equal(segRes.body.data.numeroPedido, seg.numeroPedido);
     assert.ok(!JSON.stringify(segRes.body.data).includes('55229911'), 'Seguimiento público no debe exponer teléfono');
+    assert.ok(!JSON.stringify(segRes.body.data).includes('55987654'), 'Seguimiento público no debe exponer teléfono de referencia');
     const rutaRecepcion = `/public/pedidos/${seg.trackingToken}/recibido`;
     assert.equal((await api('POST', rutaRecepcion, null)).status, 409);
 
@@ -748,6 +804,8 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(tableroWeb.status, 200);
     const pedidoPos = tableroWeb.body.data.find((p) => p.numeroPedido === seg.numeroPedido);
     assert.ok(pedidoPos, 'El pedido web debe aparecer en el tablero POS');
+    assert.equal(pedidoPos.clienteTelefono, '55229911');
+    assert.equal(pedidoPos.clienteTelefonoReferencia, '55987654');
     assert.equal(pedidoPos.comanda, null, 'Pedido web en NUEVO espera confirmación antes de crear comanda');
 
     // 5. Cajero confirma -> crea Comanda LLEVAR en cocina -> LISTO -> ENTREGADO directo (sin repartidor)
@@ -861,6 +919,9 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(totales.ventasCantidad, 1);
     assert.equal(totales.ventasVinculadas, 71.43);
     assert.equal(totales.resultadoEstimado, 41.43);
+    const existencias = await api('GET', '/inventario/ingredientes?search=AG-QA&page=1', admin.jwt);
+    assert.equal(existencias.status, 200);
+    assert.equal(existencias.body.data[0].stockActualOz, 20 + 16 - 8 - 4);
     const semana = await api('GET',
       `/inventario/ingredientes/${aguacate.id}/resumen?fechaDesde=${hoy.minus({ days: 6 }).toISODate()}&fechaHasta=${fecha}`, admin.jwt);
     assert.equal(semana.status, 200);
@@ -886,6 +947,18 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(fila.consumoOz, 8);
     assert.equal(fila.mermaOz, 4);
     assert.equal((await api('GET', rutaBalance, repartidor1.jwt)).status, 403);
+
+    const ajuste = await api('POST', `/inventario/ingredientes/${aguacate.id}/ajustar`, admin.jwt, {
+      tipoAjuste: 'ENTRADA', cantidad: 2, unidad: 'oz', motivo: 'Ajuste al contar bodega',
+    });
+    assert.equal(ajuste.status, 200);
+    const cancelacion = await api('PATCH', `/domicilios/pedidos/${venta.body.data.pedido.id}/estado`, admin.jwt, {
+      estadoNuevo: EstadoPedidoDomicilio.CANCELADO, motivo: 'Pedido de prueba cancelado antes de preparar',
+    });
+    assert.equal(cancelacion.status, 200);
+    assert.equal(cancelacion.body.data.mermaGenerada, false);
+    const saldoFinal = await api('GET', '/inventario/ingredientes?search=AG-QA&page=1', admin.jwt);
+    assert.equal(saldoFinal.body.data[0].stockActualOz, 20 + 16 + 8 - 8 - 4 + 2 + 8);
   });
 
   it('registra libras y onzas con piezas, descuenta la porción y limita el historial de Caja al día propio', async () => {
@@ -1374,7 +1447,7 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
       metodoPagoEsperado: MetodoPago.EFECTIVO,
       formIniciadoEn: Date.now() - 10_000,
       empresaWeb: '',
-      cliente: { nombre: 'Cliente Seg Canc', telefono: '5522-7701', nit: 'CF' },
+      cliente: { nombre: 'Cliente Seg Canc', telefono: '55227701', telefonoReferencia: '55987701', nit: 'CF' },
       items: [{ platilloId: platillo.id, cantidad: 1 }],
     });
     assert.equal(rWebCanc.status, 201);
@@ -1414,7 +1487,7 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
       metodoPagoEsperado: MetodoPago.EFECTIVO,
       formIniciadoEn: Date.now() - 10_000,
       empresaWeb: '',
-      cliente: { nombre: 'Cliente Seg Fall', telefono: '5522-7702', nit: 'CF' },
+      cliente: { nombre: 'Cliente Seg Fall', telefono: '55227702', telefonoReferencia: '55987702', nit: 'CF' },
       items: [{ platilloId: platillo.id, cantidad: 1 }],
     });
     assert.equal(rWebFall.status, 201);
@@ -1521,7 +1594,7 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
       totalEsperado: 80,
       formIniciadoEn: Date.now() - 10_000,
       empresaWeb: '',
-      cliente: { nombre: 'Cliente Llevar Sin Recargo', telefono: '5588-1001', nit: 'CF' },
+      cliente: { nombre: 'Cliente Llevar Sin Recargo', telefono: '55881001', telefonoReferencia: '55981001', nit: 'CF' },
       items: [{ platilloId: platillo.id, cantidad: 1 }],
     });
     assert.equal(rWebLlevar.status, 201);
@@ -1540,7 +1613,7 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
       totalEsperado: 95, // precio viejo sin recargo (80 + 15) vs actual (88 + 15 = 103)
       formIniciadoEn: Date.now() - 10_000,
       empresaWeb: '',
-      cliente: { nombre: 'Cliente Precio Viejo', telefono: '5588-1002', nit: 'CF' },
+      cliente: { nombre: 'Cliente Precio Viejo', telefono: '55881002', telefonoReferencia: '55981002', nit: 'CF' },
       items: [{ platilloId: platillo.id, cantidad: 1 }],
     });
     assert.equal(rWeb409.status, 409);
@@ -1560,7 +1633,7 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
       totalEsperado: 103,
       formIniciadoEn: Date.now() - 10_000,
       empresaWeb: '',
-      cliente: { nombre: 'Cliente Delivery Web Recargo', telefono: '5588-1002', nit: 'CF' },
+      cliente: { nombre: 'Cliente Delivery Web Recargo', telefono: '55881002', telefonoReferencia: '55981002', nit: 'CF' },
       items: [{ platilloId: platillo.id, cantidad: 1 }],
     };
     const rWebOk = await api('POST', '/public/pedidos', null, payloadWebOk);
@@ -1648,5 +1721,52 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
       CLIENT_META,
     );
     assert.equal(cierreF5.diferencia, 0);
+  });
+
+  it('bloquea una caja del día anterior y el cajero la cierra sin supervisor con nuevo inicio de sesión', async () => {
+    assert.equal((await api('POST', '/caja/abrir', null, { montoInicial: 200 })).status, 401);
+    const apertura = await api('POST', '/caja/abrir', cajero.jwt, { montoInicial: 200 });
+    assert.equal(apertura.status, 201, apertura.body?.error?.message);
+    const abierta = apertura.body.data;
+    assert.equal(abierta.usuarioAperturaId, cajero.actor.id);
+    assert.equal((await api('GET', '/caja/vigencia', cajero.jwt)).body.data.turnoVencido, false);
+    const medianoche = nowInTimezone().startOf('day');
+    await CajaSesion.update(
+      { fechaApertura: medianoche.minus({ hours: 7 }).toJSDate() },
+      { where: { id: abierta.id } },
+    );
+    const reloj = Settings.now;
+    try {
+      Settings.now = () => medianoche.minus({ minutes: 31 }).toMillis();
+      assert.deepEqual((await api('GET', '/caja/vigencia', cajero.jwt)).body.data, { turnoVencido: false, avisoCierre: false });
+      Settings.now = () => medianoche.minus({ minutes: 30 }).toMillis();
+      assert.deepEqual((await api('GET', '/caja/vigencia', cajero.jwt)).body.data, { turnoVencido: false, avisoCierre: true });
+      Settings.now = () => medianoche.toMillis();
+      assert.deepEqual((await api('GET', '/caja/vigencia', cajero.jwt)).body.data, { turnoVencido: true, avisoCierre: false });
+    } finally {
+      Settings.now = reloj;
+    }
+    assert.equal((await api('GET', '/caja/vigencia', cajero.jwt)).body.data.turnoVencido, true);
+    const mermaBloqueada = await api('POST', '/mermas', cajero.jwt, {});
+    assert.equal(mermaBloqueada.status, 409);
+    assert.equal(mermaBloqueada.body.error.code, 'CAJA_TURNO_VENCIDO');
+    const movimiento = await api('POST', '/caja/movimientos', cajero.jwt, {
+      monto: 20, tipo: 'INGRESO_MANUAL', descripcion: 'Entrada de prueba',
+    });
+    assert.equal(movimiento.status, 409);
+    assert.equal(movimiento.body.error.code, 'CAJA_TURNO_VENCIDO');
+    await assert.rejects(() => CheckoutService.confirmarVenta(cajero.actor, {
+      idempotencyKey: crypto.randomUUID(), tipoServicio: TipoServicio.MOSTRADOR, metodoPago: MetodoPago.EFECTIVO,
+      montoRecibido: 100, items: [{ platilloId: platillo.id, cantidad: 1 }],
+    }, CLIENT_META), (error) => error.code === 'CAJA_TURNO_VENCIDO');
+
+    const cierre = await api('POST', '/caja/cerrar', cajero.jwt, { cajaId: abierta.id, montoContadoEfectivo: 200 });
+    assert.equal(cierre.status, 200, cierre.body?.error?.message);
+    assert.equal(cierre.body.data.requiereNuevoInicio, true);
+    assert.equal(cierre.body.data.usuarioAutorizaCierreId, null);
+    assert.equal(cierre.body.data.usuarioCierreId, cajero.actor.id);
+    assert.equal((await api('GET', '/auth/me', cajero.jwt)).status, 401);
+    const cajeroActual = await Usuario.findByPk(cajero.actor.id);
+    assert.equal((await api('GET', '/caja/vigencia', firmarJwt(cajeroActual))).body.data.turnoVencido, false);
   });
 });

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ChefHat, Lock, User, LogIn, Eye, EyeOff } from 'lucide-react';
 import { CREDENCIALES_DEMO } from '../../config/demoCredentials';
 import { env } from '../../config/env';
@@ -13,6 +13,7 @@ const MOSTRAR_LOGIN_DEMO =
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
+  const { state } = useLocation();
   const { usuario, login, loading } = useAuthStore();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -59,6 +60,9 @@ export const LoginPage: React.FC = () => {
         </div>
 
         {error && <Alert type="error" message={error} className="mb-5" />}
+        {state?.turnoVencidoCerrado && (
+          <Alert type="success" message="El turno anterior quedó cerrado. Inicia sesión para continuar." className="mb-5" />
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <Field

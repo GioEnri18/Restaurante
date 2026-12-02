@@ -5,6 +5,7 @@ const { getPgErrorCode, sequelize, withTransaction } = require('../config/databa
 const {
   CajaSesion,
   EstadoCaja,
+  EstadoFactura,
   Ingrediente,
   InventarioMovimiento,
   Merma,
@@ -24,6 +25,7 @@ const { endOfDayInTimezone, startOfDayInTimezone, toDateTimeInZone, toIsoDateInT
 const { patronContiene } = require('../shared/utils/busqueda');
 const { buildPaginationMeta, parsePagination } = require('../shared/utils/pagination');
 const { round2, round4 } = require('../shared/utils/tax');
+const { exigirTurnoVigente } = require('../shared/utils/cajaVigencia');
 const { cantidadRecetaOz } = require('../shared/utils/receta');
 
 const detalleMerma = [
@@ -134,6 +136,7 @@ class MermasService {
             });
             if (user.rolCodigo === 'CAJERO') {
                 if (!turno) throw new BadRequestError('Abre un turno de caja para registrar una merma');
+                exigirTurnoVigente(turno);
                 if (toIsoDateInTimezone(fecha) !== toIsoDateInTimezone() || fecha < turno.fechaApertura) {
                     throw new BadRequestError('El cajero solo puede registrar mermas de hoy dentro del turno abierto');
                 }
@@ -234,7 +237,7 @@ class MermasService {
      * Genera mermas automáticas según la receta de los platillos de un pedido a domicilio
      * cancelado tras iniciar preparación o marcado como FALLIDO, dentro de la misma transacción.
      * - Bloquea ingredientes con FOR UPDATE ordenado por ID (anti-deadlock).
-     * - Descuenta `min(requeridoOz, stockActualOz)` para no bloquear el cierre si hubo consumoPendiente.
+     * - Descuenta la merma aunque deje un déficit y evita volver a descontar consumos que no se reintegraron.
      * - Audita cada merma con `codigoMotivo = PEDIDO_NO_ENTREGADO`, impacto negativo = -costo y `correlacionId`.
      */
     static async registrarMermasPorPedidoDomicilioEnTx(tx, user, pedido, motivoTexto, clientMeta, opciones = {}) {
@@ -276,6 +279,21 @@ class MermasService {
             }
         }
 
+        const factura = pedido.venta?.factura;
+        const facturaYaAnulada = factura?.estado === EstadoFactura.ANULADA;
+        const reintegrosPorIngrediente = new Map();
+        if (facturaYaAnulada) {
+            const reintegros = await InventarioMovimiento.findAll({
+                where: { sucursalId: user.sucursalId, referenciaTipo: 'FACTURA_ANULADA', referenciaId: factura.id, tipo: TipoMovimientoInventario.REVERSION_ANULACION },
+                attributes: ['ingredienteId', 'cantidadOz'],
+                transaction: tx,
+            });
+            for (const reintegro of reintegros) {
+                const anterior = reintegrosPorIngrediente.get(reintegro.ingredienteId) ?? 0;
+                reintegrosPorIngrediente.set(reintegro.ingredienteId, round4(anterior + Number(reintegro.cantidadOz)));
+            }
+        }
+
         const ingredienteIds = Array.from(requeridoPorIngrediente.keys()).sort((a, b) => a - b);
         if (ingredienteIds.length === 0) {
             return { cantidadMermas: 0, costoTotalMermas: 0 };
@@ -284,7 +302,7 @@ class MermasService {
         const filasBloqueadas = await sequelize.query(
             `SELECT id, nombre, stock_actual_oz, costo_promedio_oz
              FROM ingredientes
-             WHERE id IN (:ids) AND sucursal_id = :sucursalId AND activo = true
+             WHERE id IN (:ids) AND sucursal_id = :sucursalId
              ORDER BY id ASC
              FOR UPDATE`,
             {
@@ -312,8 +330,12 @@ class MermasService {
             if (requeridoOz <= 0) continue;
 
             const stockAnteriorOz = round4(Number(fila.stock_actual_oz));
-            const descontarOz = round4(Math.min(requeridoOz, Math.max(0, stockAnteriorOz)));
+            // Si se anuló antes desde Facturas, solo se vuelve a sacar lo que regresó a inventario.
+            const descontarOz = facturaYaAnulada
+                ? Math.min(requeridoOz, reintegrosPorIngrediente.get(fila.id) ?? 0)
+                : requeridoOz;
             const stockNuevoOz = round4(stockAnteriorOz - descontarOz);
+            UnitConversionService.validarSaldoOz(stockNuevoOz, true);
             const costoUnitarioOz = Number(fila.costo_promedio_oz);
             const costoEstimado = round2(requeridoOz * costoUnitarioOz);
 

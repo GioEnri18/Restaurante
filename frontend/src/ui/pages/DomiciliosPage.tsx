@@ -37,6 +37,7 @@ import {
 import { isAbortError } from '../../services/httpClient';
 import { useAuthStore } from '../../store/auth.store';
 import { formatCurrency, formatDateTime } from '../../utils/formatters';
+import { fechaGuatemala } from '../../utils/periodos';
 import { Alert } from '../components/common/Alert';
 import { Badge } from '../components/common/Badge';
 import { EmptyState } from '../components/common/EmptyState';
@@ -127,6 +128,7 @@ export const DomiciliosPage: React.FC = () => {
     () => searchParams.get('pendientes') === 'true',
   );
   const [page, setPage] = useState(1);
+  const [fechaAsignacion, setFechaAsignacion] = useState('');
 
   const [pedidos, setPedidos] = useState<PedidoDomicilioModel[]>([]);
   const [resumen, setResumen] = useState<DomiciliosResumenModel | null>(null);
@@ -193,6 +195,7 @@ export const DomiciliosPage: React.FC = () => {
               zonaEntregaId: zonaFiltro,
               pendientesLiquidar: soloPendientes,
               soloActivos: esVistaRepartidor ? !verEntregados : undefined,
+              fechaAsignacion: esVistaRepartidor ? fechaAsignacion || undefined : undefined,
               desde: incremental ? ultimoServerTimeRef.current ?? undefined : undefined,
             },
             controller.signal,
@@ -233,7 +236,7 @@ export const DomiciliosPage: React.FC = () => {
         }
       }
     },
-    [page, estadoFiltro, modalidadFiltro, tipoEntregaFiltro, soloPendientes, zonaFiltro, esVistaRepartidor, esRepartidor, verDisponibles, verEntregados, disponiblesPage],
+    [page, estadoFiltro, modalidadFiltro, tipoEntregaFiltro, soloPendientes, zonaFiltro, esVistaRepartidor, esRepartidor, verDisponibles, verEntregados, disponiblesPage, fechaAsignacion],
   );
 
   useEffect(() => {
@@ -316,7 +319,8 @@ export const DomiciliosPage: React.FC = () => {
         setDisponiblesPage(1);
         setSubVistaRepartidor('mis-entregas');
         setFeedback('Pedido aceptado. Ya estás en ruta con esta entrega.');
-        await cargarPedidos({ targetPage: 1, targetDisponiblesPage: 1 });
+        if (fechaAsignacion) setFechaAsignacion('');
+        else await cargarPedidos({ targetPage: 1, targetDisponiblesPage: 1 });
       } else {
         await domiciliosService.confirmarCobroRepartidor(id);
         setFeedback('Confirmaste la entrega del cobro. Caja ya puede liquidar el pedido.');
@@ -833,6 +837,23 @@ export const DomiciliosPage: React.FC = () => {
           )}
 
           {/* Lista de disponibles para el Repartidor */}
+          {esVistaRepartidor && (!verDisponibles || subVistaRepartidorActiva === 'mis-entregas') && (
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
+                Fecha en que tomaste los pedidos
+                <input type="date" value={fechaAsignacion || fechaGuatemala.format(new Date())}
+                  max={fechaGuatemala.format(new Date())}
+                  onChange={(event) => { setFechaAsignacion(event.target.value); setPage(1); }}
+                  className="min-h-10 rounded-xl border border-slate-300 bg-white px-3" />
+              </label>
+              {fechaAsignacion && (
+                <button type="button" onClick={() => { setFechaAsignacion(''); setPage(1); }}
+                  className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold">
+                  Hoy
+                </button>
+              )}
+            </div>
+          )}
           {verDisponibles && subVistaRepartidorActiva === 'disponibles' ? (
             <section className="space-y-3" aria-label="Pedidos disponibles">
               {loading ? (
@@ -1078,6 +1099,12 @@ export const DomiciliosPage: React.FC = () => {
                                 <Phone className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                                 <span>{p.clienteTelefono}</span>
                               </p>
+                            )}
+
+                            {p.clienteTelefonoReferencia && (
+                              <a href={`tel:${p.clienteTelefonoReferencia}`} className="block font-semibold text-brand-800 hover:underline">
+                                Tel. de referencia · {p.clienteTelefonoReferencia}
+                              </a>
                             )}
 
                             {p.modalidadPago === 'CONTRA_ENTREGA' && !p.liquidadoEn && (
@@ -1406,6 +1433,13 @@ export const DomiciliosPage: React.FC = () => {
                   )}
                 </div>
                 <p className="text-xs text-slate-600">Tel: {detallePedido.clienteTelefono}</p>
+                {detallePedido.clienteTelefonoReferencia && (
+                  <p className="text-xs text-slate-600">
+                    Tel. de referencia: <a className="font-semibold text-brand-800 hover:underline" href={`tel:${detallePedido.clienteTelefonoReferencia}`}>
+                      {detallePedido.clienteTelefonoReferencia}
+                    </a>
+                  </p>
+                )}
                 <p className="text-xs text-slate-600">Zona: {detallePedido.zonaNombre}</p>
                 {detallePedido.direccion && (
                   <p className="text-xs text-slate-600">Dir: {detallePedido.direccion}</p>

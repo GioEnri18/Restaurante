@@ -6,7 +6,7 @@ const { CajaMovimiento, CajaSesion, EstadoCaja, EstadoVenta, Factura, MetodoPago
 const { BadRequestError, ConflictError } = require('../shared/errors/AppError');
 const { AuditService } = require('../shared/services/audit.service');
 const { normalizarCodigoMotivo } = require('../shared/utils/auditoriaSeveridad');
-const { verificarAutorizacionCaja } = require('./autorizacion-supervisor.service');
+const { exigirTurnoVigente, turnoCajaVencido, vigenciaTurnoCaja } = require('../shared/utils/cajaVigencia');
 const { buildPaginationMeta, parsePagination } = require('../shared/utils/pagination');
 const { round2 } = require('../shared/utils/tax');
 const TIPOS_MOVIMIENTO_POR_FILTRO = {
@@ -144,15 +144,27 @@ class CajaService {
         const plain = sesion.get({ plain: true });
         const desglose = this.calcularDesgloseCaja(sesion);
         const domiciliosPendientesLiquidar = await obtenerResumenDomiciliosCaja(sucursalId);
+        const turnoVencido = turnoCajaVencido(sesion.fechaApertura);
         return {
             ...plain,
             ...desglose,
-            domiciliosPendientesLiquidar,
+            turnoVencido,
+            domiciliosPendientesLiquidar: {
+                ...domiciliosPendientesLiquidar,
+                bloquearCierre: domiciliosPendientesLiquidar.bloquearCierre && !turnoVencido,
+            },
             movimientos: (plain.movimientos ?? []).map((m) => ({
                 ...m,
                 monto: Number(m.monto),
             })),
         };
+    }
+    static async obtenerVigencia(sucursalId) {
+        const sesion = await CajaSesion.findOne({
+            where: { sucursalId, estado: EstadoCaja.ABIERTA },
+            attributes: ['fechaApertura'],
+        });
+        return vigenciaTurnoCaja(sesion?.fechaApertura);
     }
     static async obtenerMovimientosTurno(sucursalId, filtro, rawPage) {
         const { page, limit, skip } = parsePagination(rawPage, 15, 15);
@@ -267,8 +279,6 @@ class CajaService {
         };
     }
     static async abrirCaja(user, input, clientMeta) {
-        // Control dual: se valida al supervisor antes de abrir la transacción (bcrypt es lento)
-        const autorizador = await verificarAutorizacionCaja(user, input.autorizacion, 'abrir', clientMeta);
         try {
             return await withTransaction(async (tx) => {
                 const abierta = await CajaSesion.findOne({
@@ -276,13 +286,13 @@ class CajaService {
                     transaction: tx,
                 });
                 if (abierta) {
+                    exigirTurnoVigente(abierta);
                     throw new ConflictError('Ya existe una caja abierta en esta sucursal');
                 }
                 const montoInicial = round2(input.montoInicial);
                 const sesion = await CajaSesion.create({
                     sucursalId: user.sucursalId,
                     usuarioAperturaId: user.id,
-                    usuarioAutorizaAperturaId: autorizador.id,
                     estado: EstadoCaja.ABIERTA,
                     montoInicial,
                     observacionesCierre: input.observaciones ?? null,
@@ -301,7 +311,6 @@ class CajaService {
                     user,
                     clientMeta,
                     cajaSesionId: sesion.id,
-                    aprobadorId: autorizador.autoAutorizado ? null : autorizador.id,
                 }, {
                     accion: ACCIONES_AUDITORIA.APERTURA_CAJA,
                     entidad: 'CajaSesion',
@@ -311,12 +320,7 @@ class CajaService {
                         estado: sesion.estado,
                         montoInicial,
                         fechaApertura: sesion.fechaApertura,
-                        autorizadoPor: autorizador.username,
-                        autoAutorizado: autorizador.autoAutorizado,
                     },
-                    codigoMotivo: autorizador.autoAutorizado
-                        ? null
-                        : CODIGOS_MOTIVO_AUDITORIA.AUTORIZACION_SUPERVISOR,
                     motivo: input.observaciones?.trim() || 'Apertura de turno de caja',
                     impactoFinanciero: 0,
                 }, tx);
@@ -354,6 +358,7 @@ class CajaService {
             if (!sesion) {
                 throw new BadRequestError('No hay una caja abierta para registrar movimientos');
             }
+            exigirTurnoVigente(sesion);
             const monto = round2(input.monto);
             const tipo = input.tipo === 'INGRESO_MANUAL'
                 ? TipoMovimientoCaja.INGRESO_MANUAL
@@ -425,8 +430,6 @@ class CajaService {
         });
     }
     static async cerrarCaja(user, input, clientMeta) {
-        // Control dual: el cuadre lo valida un supervisor distinto de quien maneja el efectivo
-        const autorizador = await verificarAutorizacionCaja(user, input.autorizacion, 'cerrar', clientMeta);
         return withTransaction(async (tx) => {
             const sesion = await CajaSesion.findOne({
                 where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
@@ -439,8 +442,10 @@ class CajaService {
             if (input.cajaId !== undefined && input.cajaId !== sesion.id) {
                 throw new ConflictError('El turno cambió. Vuelve a abrir el cierre de caja.');
             }
+            const turnoVencido = turnoCajaVencido(sesion.fechaApertura);
+            const requiereNuevoInicio = turnoVencido && user.rolCodigo === 'CAJERO';
             const pendientesDomicilio = await obtenerResumenDomiciliosCaja(user.sucursalId, tx);
-            if (pendientesDomicilio.bloquearCierre && pendientesDomicilio.cantidad > 0) {
+            if (!turnoVencido && pendientesDomicilio.bloquearCierre && pendientesDomicilio.cantidad > 0) {
                 throw new ConflictError(
                     `No se puede cerrar la caja porque hay ${pendientesDomicilio.cantidad} entrega(s) a domicilio contra entrega pendientes de liquidar (Q ${pendientesDomicilio.montoTotal.toFixed(2)}). Liquídalas primero en Domicilios.`,
                     { domiciliosPendientesLiquidar: pendientesDomicilio },
@@ -468,13 +473,15 @@ class CajaService {
             await sesion.update({
                 estado: EstadoCaja.CERRADA,
                 usuarioCierreId: user.id,
-                usuarioAutorizaCierreId: autorizador.id,
                 montoEsperadoEfectivo: desglose.montoEsperadoEfectivo,
                 montoContadoEfectivo,
                 diferencia,
                 observacionesCierre: input.observacionesCierre?.trim() || null,
                 fechaCierre: new Date(),
             }, { transaction: tx });
+            if (requiereNuevoInicio) {
+                await Usuario.increment('tokenVersion', { where: { id: user.id }, transaction: tx });
+            }
             const sesionCerrada = await CajaSesion.findByPk(sesion.id, {
                 include: [
                     { model: Usuario, as: 'usuarioApertura', attributes: ['id', 'nombreCompleto'] },
@@ -486,7 +493,6 @@ class CajaService {
                 user,
                 clientMeta,
                 cajaSesionId: sesion.id,
-                aprobadorId: autorizador.autoAutorizado ? null : autorizador.id,
             }, {
                 accion: ACCIONES_AUDITORIA.CIERRE_CAJA,
                 entidad: 'CajaSesion',
@@ -513,12 +519,12 @@ class CajaService {
                     diferenciaGeneral,
                     vouchersConciliados,
                     observacionesCierre: sesion.observacionesCierre,
-                    autorizadoPor: autorizador.username,
-                    autoAutorizado: autorizador.autoAutorizado,
+                     cierreTurnoVencido: turnoVencido,
+                     entregasPendientesAlCierre: pendientesDomicilio.cantidad,
                 },
                 codigoMotivo: diferencia !== 0
                     ? CODIGOS_MOTIVO_AUDITORIA.DIFERENCIA_DE_CAJA
-                    : (autorizador.autoAutorizado ? null : CODIGOS_MOTIVO_AUDITORIA.AUTORIZACION_SUPERVISOR),
+                     : null,
                 motivo: sesion.observacionesCierre
                     || (diferencia !== 0
                         ? `Cierre de caja con diferencia de Q ${diferencia.toFixed(2)}`
@@ -533,6 +539,7 @@ class CajaService {
                 montoContadoGeneral,
                 diferenciaGeneral,
                 diferencia,
+                requiereNuevoInicio,
             };
         });
     }

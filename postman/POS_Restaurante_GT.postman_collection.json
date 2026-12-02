@@ -5967,7 +5967,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"idempotencyKey\": \"{{$guid}}\",\n  \"codigoSucursal\": \"{{codigoSucursal}}\",\n  \"tipoEntrega\": \"DELIVERY\",\n  \"zonaEntregaId\": 1,\n  \"direccion\": \"4a calle 12-45 Zona 10\",\n  \"referencia\": \"Portón negro\",\n  \"metodoPagoEsperado\": \"EFECTIVO\",\n  \"montoConQuePaga\": 100,\n  \"observaciones\": \"Sin cebolla\",\n  \"cliente\": {\n    \"nombre\": \"María López\",\n    \"telefono\": \"55123456\",\n    \"nit\": \"CF\"\n  },\n  \"items\": [\n    {\n      \"platilloId\": 1,\n      \"cantidad\": 1\n    }\n  ]\n}"
+              "raw": "{\n  \"idempotencyKey\": \"{{$guid}}\",\n  \"codigoSucursal\": \"{{codigoSucursal}}\",\n  \"tipoEntrega\": \"DELIVERY\",\n  \"zonaEntregaId\": 1,\n  \"direccion\": \"4a calle 12-45 Zona 10\",\n  \"referencia\": \"Portón negro\",\n  \"metodoPagoEsperado\": \"EFECTIVO\",\n  \"montoConQuePaga\": 100,\n  \"observaciones\": \"Sin cebolla\",\n  \"cliente\": {\n    \"nombre\": \"María López\",\n    \"telefono\": \"55123456\",\n    \"telefonoReferencia\": \"55987654\",\n    \"nit\": \"CF\"\n  },\n  \"items\": [\n    {\n      \"platilloId\": 1,\n      \"cantidad\": 1\n    }\n  ]\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/public/pedidos",

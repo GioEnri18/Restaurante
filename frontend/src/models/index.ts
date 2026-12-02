@@ -413,6 +413,8 @@ export interface CajaDomiciliosPendientesModel {
 }
 
 export interface CajaSesionModel {
+  turnoVencido?: boolean;
+  requiereNuevoInicio?: boolean;
   id: number;
   estado: 'ABIERTA' | 'CERRADA';
   montoInicial: number;
@@ -754,6 +756,7 @@ export interface PedidoDomicilioModel {
   clienteNit: string;
   clienteBloqueadoWeb?: boolean;
   clienteTelefono: string;
+  clienteTelefonoReferencia?: string | null;
   direccion: string | null;
   referencia: string | null;
   observaciones: string | null;
