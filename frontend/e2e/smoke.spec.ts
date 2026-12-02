@@ -86,10 +86,12 @@ test.describe('Smoke E2E - POS Restaurante Guatemala', () => {
       await botonConfirmarPublico.click();
     }
 
-    // 3. Llenar datos mínimos del cliente (teléfono único por corrida para idempotencia) y enviar
+    // 3. Completar ambos teléfonos obligatorios y enviar
     const telefonoUnico = String(50_000_000 + (Date.now() % 49_999_999));
+    const telefonoReferencia = '51009988';
     await page.getByPlaceholder('Ej. María López').fill('Cliente Smoke E2E');
-    await page.getByPlaceholder('5512-3456').fill(telefonoUnico);
+    await page.getByRole('textbox', { name: /Teléfono principal/i }).fill(telefonoUnico);
+    await page.getByRole('textbox', { name: /Teléfono de referencia/i }).fill(telefonoReferencia);
     await page.getByRole('button', { name: /Enviar pedido para llevar/i }).click();
 
     // 4. Confirmar redirección a seguimiento con número LLV-...
@@ -109,5 +111,6 @@ test.describe('Smoke E2E - POS Restaurante Guatemala', () => {
     const tarjetaPedido = page.getByText(numeroPedido, { exact: false }).first();
     await expect(tarjetaPedido).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('Pedido Web').first()).toBeVisible();
+    await expect(page.getByRole('link', { name: new RegExp(telefonoReferencia) }).first()).toBeVisible();
   });
 });
