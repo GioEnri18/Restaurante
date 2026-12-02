@@ -55,26 +55,93 @@
     color: #000000 !important;
   }
 
-  /* Cada ticket ocupa una hoja independiente centrada (70mm dentro de 80mm) para activar el corte automático */
+  /* Cada ticket ocupa una hoja independiente centrada (72mm dentro de 80mm) para activar el corte automático */
   .print-ticket-page {
     display: block !important;
-    width: 70mm !important;
-    max-width: 70mm !important;
+    width: 72mm !important;
+    max-width: 72mm !important;
     margin: 0 auto !important;
-    padding: 2mm 1mm 6mm 1mm !important;
+    padding: 1.5mm 1mm 6mm 1mm !important;
     box-sizing: border-box !important;
     border: none !important;
     border-radius: 0 !important;
     box-shadow: none !important;
     background: #ffffff !important;
     color: #000000 !important;
-    font-family: 'Courier New', Courier, monospace !important;
-    font-size: 11px !important;
-    line-height: 1.3 !important;
+    font-family: 'Arial', 'Helvetica Neue', 'Segoe UI', Helvetica, sans-serif !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    line-height: 1.35 !important;
+    letter-spacing: 0.01em !important;
+    font-variant-numeric: tabular-nums !important;
+    text-rendering: geometricPrecision;
     break-inside: avoid;
     page-break-inside: avoid;
     break-after: page;
     page-break-after: always;
+  }
+
+  /* Negro puro sin tramado gris para máxima nitidez en cabezal térmico de 203 DPI */
+  .print-ticket-page,
+  .print-ticket-page * {
+    color: #000000 !important;
+    border-color: #000000 !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .print-ticket-page .ticket-titulo {
+    font-size: 16px !important;
+    font-weight: 900 !important;
+    line-height: 1.2 !important;
+  }
+
+  .print-ticket-page .ticket-subtitulo {
+    font-size: 14px !important;
+    font-weight: 800 !important;
+    line-height: 1.25 !important;
+  }
+
+  .print-ticket-page .ticket-banner {
+    border: 2px solid #000000 !important;
+    border-radius: 0 !important;
+    padding: 3px 6px !important;
+    font-size: 13px !important;
+    font-weight: 900 !important;
+    text-align: center !important;
+  }
+
+  .print-ticket-page .ticket-item {
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    line-height: 1.3 !important;
+  }
+
+  .print-ticket-page .ticket-item-cocina {
+    font-size: 15px !important;
+    font-weight: 900 !important;
+    line-height: 1.25 !important;
+  }
+
+  .print-ticket-page .ticket-subnota {
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    line-height: 1.3 !important;
+  }
+
+  .print-ticket-page .ticket-nota-cocina {
+    border-left: 3px solid #000000 !important;
+    border-radius: 0 !important;
+    padding: 1px 0 1px 5px !important;
+    font-size: 13px !important;
+    font-weight: 800 !important;
+    line-height: 1.25 !important;
+  }
+
+  .print-ticket-page .ticket-total {
+    font-size: 16px !important;
+    font-weight: 900 !important;
+    line-height: 1.25 !important;
   }
 
   .print-ticket-page:last-child {

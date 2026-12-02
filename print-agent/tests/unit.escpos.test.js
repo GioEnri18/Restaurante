@@ -93,19 +93,20 @@ describe('print-agent ESC/POS y seguridad local', () => {
     assert.ok(!buf.includes(Buffer.from('FACTURA A-000021')));
   });
 
-  it('Paquete completo imprime en orden: 1. Factura (con 1 pulso gaveta) -> 2. Comanda Mostrador -> 3. Comanda Cocina con 3 cortes', () => {
+  it('Paquete completo imprime en orden: 1. Factura Cliente (con 1 pulso gaveta) -> 2. Factura COPIA CAJA -> 3. Comanda Cocina con 3 cortes y Font A', () => {
     const buf = generarEscPosPaquete(TICKET_PRUEBA, {
       incluirFactura: true,
       incluirComandaCocina: true,
-      incluirComandaMostrador: true,
       abrirGaveta: true,
     });
     assert.equal(contarOcurrencias(buf, CMD.OPEN_DRAWER_PIN2), 1);
     assert.equal(contarOcurrencias(buf, CMD.FEED_AND_PARTIAL_CUT), 3);
-    const iFactura = buf.indexOf(Buffer.from('FACTURA A-000021'));
-    const iMostrador = buf.indexOf(Buffer.from('COMANDA MOSTRADOR'));
+    assert.equal(contarOcurrencias(buf, CMD.FONT_A), 3);
+    const iFactura1 = buf.indexOf(Buffer.from('FACTURA A-000021'));
+    const iCopia = buf.indexOf(Buffer.from('COPIA CAJA'));
     const iCocina = buf.indexOf(Buffer.from('COMANDA COCINA'));
-    assert.ok(iFactura >= 0 && iMostrador > iFactura && iCocina > iMostrador);
+    assert.ok(iFactura1 >= 0 && iCopia > iFactura1 && iCocina > iCopia);
+    assert.equal(buf.includes(Buffer.from('COMANDA MOSTRADOR')), false);
   });
 
   it('Ticket de prueba respeta la bandera de gaveta y corta al final', () => {

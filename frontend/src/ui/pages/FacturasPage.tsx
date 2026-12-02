@@ -605,6 +605,7 @@ export const FacturasPage: React.FC = () => {
       <PrintTicketsModal
         ticket={ticketReimpresion}
         includeFactura={documentoReimpresion === 'FACTURA'}
+        copiasFactura={1}
         includeComanda={documentoReimpresion === 'COMANDA'}
         autoPrint
         onClose={() => setTicketReimpresion(null)}

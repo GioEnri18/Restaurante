@@ -122,8 +122,9 @@ async function manejarPrint(body) {
     if (!ticket) throw new Error('Falta el objeto ticket para imprimir el paquete de tickets.');
     buffer = generarEscPosPaquete(ticket, {
       incluirFactura: opciones.incluirFactura !== false,
+      copiasFactura: opciones.copiasFactura ?? 2,
       incluirComandaCocina: opciones.incluirComandaCocina !== false,
-      incluirComandaMostrador: opciones.incluirComandaMostrador !== false,
+      incluirComandaMostrador: Boolean(opciones.incluirComandaMostrador),
       incluirEntrega: Boolean(opciones.incluirEntrega),
       abrirGaveta: Boolean(opciones.abrirGaveta),
       esReimpresion: Boolean(opciones.esReimpresion),

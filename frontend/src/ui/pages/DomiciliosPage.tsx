@@ -1458,8 +1458,7 @@ export const DomiciliosPage: React.FC = () => {
         ticket={ticketImprimir?.ticket ?? null}
         includeFactura={ticketImprimir?.documento === 'factura' || ticketImprimir?.documento === 'recepcion-facturada'}
         includeComanda={['recepcion', 'recepcion-facturada', 'cocina'].includes(ticketImprimir?.documento ?? '')}
-        includeComandaMostrador
-        includeEntrega={['recepcion', 'recepcion-facturada', 'entrega'].includes(ticketImprimir?.documento ?? '')}
+        includeEntrega={['recepcion', 'entrega'].includes(ticketImprimir?.documento ?? '')}
         reimpresionComanda={!ticketImprimir?.automatico}
         autoPrint={ticketImprimir?.automatico}
         onClose={() => setTicketImprimir(null)}

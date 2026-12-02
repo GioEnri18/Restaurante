@@ -59,7 +59,7 @@ const TICKET_MOCK: TicketImprimibleModel = {
   },
 };
 
-describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda Cocina)', () => {
+describe('PrintTicketsModal (1 clic -> 2 Facturas -> Comanda Cocina de último)', () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.spyOn(printAgentService, 'verificarEstado').mockResolvedValue(false);
@@ -70,7 +70,7 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda C
     vi.restoreAllMocks();
   });
 
-  it('con 1 solo clic imprime en orden exacto: 1. Factura -> 2. Comanda Mostrador -> 3. Comanda Cocina', async () => {
+  it('con 1 solo clic imprime en orden exacto: 1. Factura (Cliente) -> 2. Factura (Copia Caja) -> 3. Comanda Cocina', async () => {
     const user = userEvent.setup();
     const capturasEnPrint: string[][] = [];
 
@@ -97,7 +97,7 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda C
     expect(capturasEnPrint).toHaveLength(1);
     expect(capturasEnPrint[0]).toEqual([
       'factura-cliente',
-      'comanda-mostrador',
+      'factura-copia',
       'comanda-cocina',
     ]);
 
@@ -105,12 +105,75 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda C
       document.body.querySelectorAll<HTMLElement>('.print-only-root .print-ticket-page'),
     );
     expect(paginas[0].textContent).toContain('FACTURA A-000018');
-    expect(paginas[1].textContent).toContain('COMANDA MOSTRADOR');
+    expect(paginas[0].textContent).not.toContain('COPIA CAJA');
+    expect(paginas[1].textContent).toContain('FACTURA A-000018');
+    expect(paginas[1].textContent).toContain('COPIA CAJA');
     expect(paginas[2].textContent).toContain('COMANDA COCINA');
+    expect(document.body.querySelector('.print-only-root')?.textContent).not.toContain('COMANDA MOSTRADOR');
     expect(screen.getByText('Impreso')).toBeInTheDocument();
   });
 
-  it('en pedido a domicilio contra entrega imprime los 3 tickets en 1 clic: Entrega -> Comanda Mostrador -> Comanda Cocina (sin marca REIMPRESIÓN)', async () => {
+  it('en pedido a domicilio facturado imprime 2 Facturas (con datos de entrega) y de último solo Comanda Cocina', async () => {
+    const user = userEvent.setup();
+    const capturasEnPrint: string[][] = [];
+
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      const paginas = Array.from(
+        document.body.querySelectorAll<HTMLElement>('.print-only-root .print-ticket-page'),
+      );
+      capturasEnPrint.push(paginas.map((el) => el.dataset.ticketTipo ?? ''));
+    });
+
+    const ticketDomicilio: TicketImprimibleModel = {
+      ...TICKET_MOCK,
+      venta: { ...TICKET_MOCK.venta, tipoServicio: 'DELIVERY', pendienteCobro: true },
+      entrega: {
+        numeroPedido: 'DOM-000004',
+        modalidadPago: 'CONTRA_ENTREGA',
+        metodoPagoEsperado: 'EFECTIVO',
+        clienteNombre: 'Josue',
+        clienteTelefono: '49789875',
+        direccion: 'zona 5',
+        referencia: 'en el parque central',
+        zonaNombre: 'zona 5',
+        costoEnvio: 0,
+        subtotalPlatillos: 113,
+        total: 113,
+        montoConQuePaga: 150,
+        observaciones: 'traer salsas',
+      },
+    };
+
+    render(
+      <PrintTicketsModal
+        ticket={ticketDomicilio}
+        includeFactura
+        includeComanda
+        includeEntrega={false}
+        reimpresionComanda={false}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Imprimir todo (3 tickets)' }));
+
+    expect(capturasEnPrint[0]).toEqual([
+      'factura-cliente',
+      'factura-copia',
+      'comanda-cocina',
+    ]);
+    const paginas = Array.from(
+      document.body.querySelectorAll<HTMLElement>('.print-only-root .print-ticket-page'),
+    );
+    expect(paginas[0].textContent).toContain('CONTRA ENTREGA · COBRAR Q 113.00');
+    expect(paginas[0].textContent).toContain('Tel: 49789875');
+    expect(paginas[0].textContent).toContain('Llevar vuelto: Q 37.00');
+    expect(paginas[1].textContent).toContain('COPIA CAJA');
+    expect(paginas[2].textContent).toContain('COMANDA COCINA');
+    expect(document.body.querySelector('.print-only-root')?.textContent).not.toContain('REIMPRESIÓN');
+  });
+
+  it('en pedido a domicilio sin factura imprime Ticket de entrega y de último Comanda Cocina (sin Comanda Mostrador)', async () => {
     const user = userEvent.setup();
     const capturasEnPrint: string[][] = [];
 
@@ -151,19 +214,17 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda C
     );
 
     expect(screen.getByRole('heading', { name: 'Tickets de pedido DOM-000004' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Imprimir todo (3 tickets)' }));
+    await user.click(screen.getByRole('button', { name: 'Imprimir todo (2 tickets)' }));
 
     expect(capturasEnPrint[0]).toEqual([
       'ticket-entrega',
-      'comanda-mostrador',
       'comanda-cocina',
     ]);
     expect(document.body.querySelector('.print-only-root')?.textContent).not.toContain('REIMPRESIÓN');
-    expect(document.body.querySelector('.print-only-root [data-ticket-tipo="comanda-mostrador"]')?.textContent)
-      .toContain('PENDIENTE DE PAGO');
+    expect(document.body.querySelector('.print-only-root')?.textContent).not.toContain('COMANDA MOSTRADOR');
   });
 
-  it('al reimprimir solo factura imprime únicamente 1 hoja de Factura', async () => {
+  it('al reimprimir solo factura con copiasFactura=1 imprime únicamente 1 hoja de Factura', async () => {
     const user = userEvent.setup();
     const capturasEnPrint: string[][] = [];
 
@@ -178,6 +239,7 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda C
       <PrintTicketsModal
         ticket={TICKET_MOCK}
         includeFactura
+        copiasFactura={1}
         includeComanda={false}
         onClose={vi.fn()}
       />,
@@ -214,11 +276,9 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda C
     await screen.findByText(/Impresora fuera de línea/);
     expect(imprimir).toHaveBeenCalledTimes(1);
     expect(imprimir).toHaveBeenCalledWith(expect.objectContaining({
+      destino: 'COCINA',
       target: { tipo: 'windows', nombre: 'Cocina' },
       opciones: expect.objectContaining({
-        incluirComandaCocina: true,
-        incluirFactura: false,
-        incluirEntrega: false,
         abrirGaveta: false,
         esReimpresion: false,
       }),
@@ -253,7 +313,7 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda C
     expect(document.body.querySelector('.print-only-root')?.textContent).toContain('REIMPRESIÓN');
   });
 
-  it('con agente local y 1 impresora garantiza orden: 1. Factura + Comanda Mostrador y de último Comanda Cocina', async () => {
+  it('con agente local y 1 impresora garantiza orden: primero 2 Facturas (CAJA) y de último Comanda Cocina (COCINA)', async () => {
     const user = userEvent.setup();
     guardarConfigImpresoras({
       caja: { tipo: 'windows', nombre: 'POS-80 Caja USB' },
@@ -287,12 +347,10 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda C
     expect(spyImprimir).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
-        destino: 'PAQUETE',
+        destino: 'CAJA',
         target: { tipo: 'windows', nombre: 'POS-80 Caja USB' },
         opciones: expect.objectContaining({
-          incluirFactura: true,
-          incluirComandaMostrador: true,
-          incluirComandaCocina: false,
+          copias: 2,
           abrirGaveta: true,
         }),
       }),
@@ -311,7 +369,7 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda C
     expect(spyWindowPrint).not.toHaveBeenCalled();
   });
 
-  it('muestra de forma tabulada los cambios de papas y bebidas en combo en factura y comandas', () => {
+  it('muestra de forma tabulada los cambios de papas y bebidas en combo en las 2 facturas y comanda cocina', () => {
     const ticketPersonalizado: TicketImprimibleModel = {
       ...TICKET_MOCK,
       venta: {
@@ -353,16 +411,16 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda C
     );
     expect(paginas).toHaveLength(3);
 
-    // Factura incluye los cambios tabulados y la bebida en combo
-    expect(paginas[0].textContent).toContain('↳ Papas: Papotas (+Q 6.00)');
-    expect(paginas[0].textContent).toContain('↳ Nota: Sin cebolla');
-    expect(paginas[0].textContent).toContain('↳ [Combo] 1x Horchata');
-    expect(paginas[0].textContent).toContain('↳ Bebida natural en combo (ahorro Q 5.00)');
+    // Ambas facturas incluyen los cambios tabulados y la bebida en combo
+    for (const idx of [0, 1]) {
+      expect(paginas[idx].textContent).toContain('» Papas: Papotas (+Q 6.00)');
+      expect(paginas[idx].textContent).toContain('» Nota: Sin cebolla');
+      expect(paginas[idx].textContent).toContain('» [Combo] 1x Horchata');
+      expect(paginas[idx].textContent).toContain('» Bebida natural en combo (ahorro Q 5.00)');
+    }
 
-    // Comanda Cocina y Comanda Mostrador también destacan cambios y combo tabulados
-    expect(paginas[1].textContent).toContain('↳ Papas: Papotas (+Q 6.00)');
-    expect(paginas[1].textContent).toContain('↳ [COMBO] [1] Horchata');
-    expect(paginas[2].textContent).toContain('↳ Papas: Papotas (+Q 6.00)');
-    expect(paginas[2].textContent).toContain('↳ [COMBO] [1] Horchata');
+    // Comanda Cocina (hoja 3) también destaca cambios y combo tabulados
+    expect(paginas[2].textContent).toContain('» Papas: Papotas (+Q 6.00)');
+    expect(paginas[2].textContent).toContain('» [COMBO] [1] Horchata');
   });
 });

@@ -20,8 +20,8 @@ import { ConfigImpresorasPanel } from './ConfigImpresorasPanel';
 interface PrintTicketsModalProps {
   ticket: TicketImprimibleModel | null;
   includeFactura?: boolean;
+  copiasFactura?: 1 | 2;
   includeComanda?: boolean;
-  includeComandaMostrador?: boolean;
   includeEntrega?: boolean;
   autoPrint?: boolean;
   reimpresionComanda?: boolean;
@@ -29,14 +29,14 @@ interface PrintTicketsModalProps {
 }
 
 interface TicketHoja {
-  key: 'factura-cliente' | 'comanda-cocina' | 'comanda-mostrador' | 'ticket-entrega';
+  key: 'factura-cliente' | 'factura-copia' | 'comanda-cocina' | 'ticket-entrega';
   etiqueta: string;
   contenido: React.ReactNode;
 }
 
 function sonDestinosIguales(
-  a: DestinoImpresoraConfig | null,
-  b: DestinoImpresoraConfig | null,
+  a: DestinoImprimibleTarget | null,
+  b: DestinoImprimibleTarget | null,
 ): boolean {
   if (!a || !b || a.tipo !== b.tipo) return false;
   if (a.tipo === 'windows' && b.tipo === 'windows') return a.nombre === b.nombre;
@@ -44,41 +44,71 @@ function sonDestinosIguales(
   return false;
 }
 
-function renderFacturaContenido(ticket: TicketImprimibleModel) {
+type DestinoImprimibleTarget = DestinoImpresoraConfig;
+
+function renderFacturaContenido(ticket: TicketImprimibleModel, etiquetaCopia?: string) {
+  const entrega = ticket.entrega;
   return (
     <>
-      <div className="border-b border-dashed border-slate-500 pb-2 text-center">
-        <p className="text-sm font-bold uppercase">{ticket.sucursal.nombre}</p>
-        <p>NIT: {ticket.sucursal.nit}</p>
-        <p>{ticket.sucursal.direccion}</p>
-        {ticket.sucursal.telefono && <p>Tel: {ticket.sucursal.telefono}</p>}
-        <p className="mt-2 font-bold">
+      <div className="border-b-2 border-dashed border-black pb-2 text-center">
+        <p className="ticket-titulo text-[15px] font-black uppercase leading-tight text-black">
+          {ticket.sucursal.nombre}
+        </p>
+        <p className="font-semibold text-black">NIT: {ticket.sucursal.nit}</p>
+        <p className="font-semibold text-black">{ticket.sucursal.direccion}</p>
+        {ticket.sucursal.telefono && (
+          <p className="font-semibold text-black">Tel: {ticket.sucursal.telefono}</p>
+        )}
+        <p className="ticket-subtitulo mt-2 text-sm font-black text-black">
           FACTURA {ticket.factura.numeroCompleto}
           {ticket.factura.reimpresionesCount > 0 && ` (COPIA #${ticket.factura.reimpresionesCount})`}
         </p>
+        {etiquetaCopia && (
+          <p className="ticket-banner mt-1 border-2 border-black px-2 py-0.5 text-xs font-black uppercase tracking-wide text-black">
+            {etiquetaCopia}
+          </p>
+        )}
+        {entrega && (
+          <p className="ticket-banner mt-1 border-2 border-black px-2 py-0.5 text-xs font-black uppercase text-black">
+            {entrega.modalidadPago === 'PREPAGADO'
+              ? 'PREPAGADO · NO COBRAR'
+              : `CONTRA ENTREGA · COBRAR ${formatCurrency(entrega.total)}`}
+          </p>
+        )}
         {ticket.factura.estado === 'ANULADA' && (
-          <p className="mt-1 font-bold text-red-600">*** ANULADA ***</p>
+          <p className="ticket-banner mt-1 border-2 border-black px-2 py-0.5 font-black text-red-700">
+            *** ANULADA ***
+          </p>
         )}
       </div>
 
-      <div className="border-b border-dashed border-slate-500 py-2">
+      <div className="space-y-0.5 border-b border-dashed border-black py-2 font-semibold text-black">
         <p>Fecha: {formatDateTime(ticket.factura.createdAt)}</p>
-        <p>Cliente: {ticket.factura.clienteNombre}</p>
+        <p className="font-bold">Cliente: {ticket.factura.clienteNombre}</p>
         <p>NIT: {ticket.factura.clienteNit}</p>
+        {entrega?.clienteTelefono && <p className="font-bold">Tel: {entrega.clienteTelefono}</p>}
         <p>
-          Servicio: {ticket.venta.tipoServicio}
+          Servicio: <span className="font-bold">{ticket.venta.tipoServicio}</span>
           {ticket.comanda?.mesaNumero ? ` (${ticket.comanda.mesaNumero})` : ''}
         </p>
-        {ticket.factura.zonaEntregaNombre && <p>Zona entrega: {ticket.factura.zonaEntregaNombre}</p>}
-        {ticket.venta.tipoServicio === 'DELIVERY' && ticket.factura.clienteDireccion && (
-          <p>Dirección: {ticket.factura.clienteDireccion}</p>
+        {ticket.factura.zonaEntregaNombre && (
+          <p className="font-bold">Zona entrega: {ticket.factura.zonaEntregaNombre}</p>
         )}
-        {ticket.comanda?.nombreTurno && <p>Turno/Entrega: {ticket.comanda.nombreTurno}</p>}
+        {ticket.venta.tipoServicio === 'DELIVERY' && (entrega?.direccion || ticket.factura.clienteDireccion) && (
+          <p className="font-bold">Dirección: {entrega?.direccion ?? ticket.factura.clienteDireccion}</p>
+        )}
+        {entrega?.referencia && <p>Ref: {entrega.referencia}</p>}
+        {entrega?.observaciones && (
+          <p className="ticket-nota-cocina mt-1 border-l-[3px] border-black pl-2 font-extrabold">
+            OBS: {entrega.observaciones}
+          </p>
+        )}
+        {ticket.comanda?.nombreTurno && <p className="font-bold">Turno/Entrega: {ticket.comanda.nombreTurno}</p>}
         <p>Atendió: {ticket.venta.cajeroNombre}</p>
       </div>
 
-      <div className="border-b border-dashed border-slate-500 py-2">
-        <div className="mb-1 flex justify-between gap-2 font-bold">
+      <div className="border-b border-dashed border-black py-2 text-black">
+        <div className="mb-1.5 flex justify-between gap-2 border-b border-black pb-1 text-xs font-black uppercase">
           <span>CANT / DESC</span>
           <span className="shrink-0">SUBTOTAL</span>
         </div>
@@ -89,25 +119,25 @@ function renderFacturaContenido(ticket: TicketImprimibleModel) {
               key={item.id}
               className={
                 parsed.esCombo
-                  ? 'mb-1.5 ml-3 border-l-2 border-slate-400 pl-2'
+                  ? 'mb-1.5 ml-2.5 border-l-2 border-black pl-2'
                   : 'mb-1.5'
               }
             >
-              <div className="flex items-start justify-between gap-2">
+              <div className="ticket-item flex items-start justify-between gap-2 font-bold">
                 <span className="min-w-0 break-words">
-                  {parsed.esCombo && <span className="font-bold">↳ [Combo] </span>}
+                  {parsed.esCombo && <span className="font-black">» [Combo] </span>}
                   {item.cantidad}x {item.nombrePlatillo}
                   {!!item.cantidadCortesia && ` · ${item.cantidadCortesia} de cortesía`}
                 </span>
-                <span className="shrink-0 whitespace-nowrap tabular-nums">
+                <span className="shrink-0 whitespace-nowrap font-bold tabular-nums">
                   {formatCurrency(item.subtotal)}
                 </span>
               </div>
               {parsed.cambios.length > 0 && (
-                <div className="mt-0.5 ml-2 space-y-0.5 border-l border-slate-400 pl-2 text-[11px] text-slate-700">
+                <div className="ticket-subnota mt-0.5 ml-2 space-y-0.5 border-l-2 border-black pl-2 text-xs font-bold text-black">
                   {parsed.cambios.map((cambio, idx) => (
                     <p key={idx} className="break-words">
-                      ↳ {cambio}
+                      » {cambio}
                     </p>
                   ))}
                 </div>
@@ -116,8 +146,8 @@ function renderFacturaContenido(ticket: TicketImprimibleModel) {
           );
         })}
         {(ticket.factura.costoEnvio ?? 0) > 0 && (
-          <div className="mt-1 border-t border-dotted border-slate-400 pt-1">
-            <div className="flex items-start justify-between gap-2 font-semibold">
+          <div className="mt-1.5 border-t border-dashed border-black pt-1">
+            <div className="ticket-item flex items-start justify-between gap-2 font-bold">
               <span className="min-w-0 break-words">
                 Envío a domicilio
                 {ticket.factura.zonaEntregaNombre ? ` (${ticket.factura.zonaEntregaNombre})` : ''}
@@ -130,7 +160,7 @@ function renderFacturaContenido(ticket: TicketImprimibleModel) {
         )}
       </div>
 
-      <div className="space-y-1 border-b border-dashed border-slate-500 py-2">
+      <div className="space-y-1 border-b border-dashed border-black py-2 font-semibold text-black">
         <div className="flex justify-between gap-2">
           <span>Base Imponible:</span>
           <span className="shrink-0 whitespace-nowrap tabular-nums">
@@ -143,7 +173,7 @@ function renderFacturaContenido(ticket: TicketImprimibleModel) {
             {formatCurrency(ticket.factura.ivaMonto)}
           </span>
         </div>
-        <div className="flex justify-between gap-2 text-sm font-bold">
+        <div className="ticket-total flex justify-between gap-2 pt-0.5 text-[15px] font-black">
           <span>TOTAL:</span>
           <span className="shrink-0 whitespace-nowrap tabular-nums">
             {formatCurrency(ticket.factura.total)}
@@ -151,62 +181,76 @@ function renderFacturaContenido(ticket: TicketImprimibleModel) {
         </div>
       </div>
 
-      <div className="pt-2 text-xs">
-        <p>Pago: {ticket.venta.pendienteCobro ? 'Pendiente de pago' : ticket.venta.metodoPago === 'SIN_COBRO' ? 'Cortesía · sin cobro' : ticket.venta.metodoPago}</p>
+      <div className="space-y-0.5 pt-2 font-semibold text-black">
+        <p className="font-bold">
+          Pago:{' '}
+          {ticket.venta.pendienteCobro
+            ? 'Pendiente de pago'
+            : ticket.venta.metodoPago === 'SIN_COBRO'
+              ? 'Cortesía · sin cobro'
+              : ticket.venta.metodoPago}
+        </p>
         {!ticket.venta.pendienteCobro && ticket.venta.metodoPago === 'EFECTIVO' && (
           <>
             <p>Recibido: {formatCurrency(ticket.venta.montoRecibido)}</p>
-            <p>Cambio: {formatCurrency(ticket.venta.cambio)}</p>
+            <p className="font-bold">Cambio: {formatCurrency(ticket.venta.cambio)}</p>
+          </>
+        )}
+        {entrega?.modalidadPago === 'CONTRA_ENTREGA' && (
+          <>
+            <p>Método esperado: {entrega.metodoPagoEsperado}</p>
+            {entrega.montoConQuePaga !== null && entrega.montoConQuePaga > entrega.total && (
+              <p className="font-extrabold">
+                Paga con {formatCurrency(entrega.montoConQuePaga)} · Llevar vuelto:{' '}
+                {formatCurrency(entrega.montoConQuePaga - entrega.total)}
+              </p>
+            )}
           </>
         )}
         {ticket.factura.felUuid && <p className="mt-1 break-all">FEL UUID: {ticket.factura.felUuid}</p>}
-        <p className="mt-2 text-center font-semibold">¡Gracias por su preferencia!</p>
+        <p className="mt-2.5 text-center font-extrabold">¡Gracias por su preferencia!</p>
       </div>
     </>
   );
 }
 
-function renderComandaContenido(
+function renderComandaCocinaContenido(
   ticket: TicketImprimibleModel,
-  titulo: 'COMANDA COCINA' | 'COMANDA MOSTRADOR',
   esReimpresion: boolean,
 ) {
   if (!ticket.comanda) return null;
 
   return (
     <>
-      <div className="border-b-2 border-dashed border-slate-900 pb-2 text-center">
-        <p className="text-base font-black tracking-wide">{titulo}</p>
-        <p className="mt-0.5 text-sm font-bold">{ticket.comanda.numeroComanda}</p>
-        {esReimpresion && <p className="text-xs font-bold">REIMPRESIÓN</p>}
-        {titulo === 'COMANDA MOSTRADOR' && ticket.entrega?.modalidadPago === 'CONTRA_ENTREGA' && (
-          <p className="mt-1 text-xs font-black">PENDIENTE DE PAGO</p>
-        )}
-        <p className="mt-1 text-sm font-bold uppercase">
+      <div className="border-b-2 border-dashed border-black pb-2 text-center text-black">
+        <p className="ticket-titulo text-base font-black tracking-wide">COMANDA COCINA</p>
+        <p className="ticket-subtitulo mt-0.5 text-sm font-black">{ticket.comanda.numeroComanda}</p>
+        {esReimpresion && <p className="text-xs font-black">*** REIMPRESIÓN ***</p>}
+        <p className="ticket-subtitulo mt-1 text-sm font-extrabold uppercase">
           {ticket.comanda.tipoServicio === 'MOSTRADOR'
             ? 'EN MOSTRADOR'
             : ticket.comanda.tipoServicio}
           {ticket.comanda.mesaNumero ? ` — ${ticket.comanda.mesaNumero}` : ''}
         </p>
         {ticket.comanda.nombreTurno && (
-          <p className="mt-1 rounded bg-slate-900 px-2 py-0.5 text-sm font-black text-white">
+          <p className="ticket-banner mt-1.5 border-2 border-black px-2 py-0.5 text-sm font-black text-black">
             LLAMAR A: {ticket.comanda.nombreTurno}
           </p>
         )}
       </div>
 
-      <div className="border-b border-dashed border-slate-500 py-2">
+      <div className="space-y-0.5 border-b border-dashed border-black py-2 font-semibold text-black">
         <p>Hora: {formatDateTime(ticket.comanda.createdAt)}</p>
-        <p>Ref: {ticket.entrega?.numeroPedido ?? ticket.factura.numeroCompleto}</p>
+        <p className="font-bold">Ref: {ticket.entrega?.numeroPedido ?? ticket.factura.numeroCompleto}</p>
         <p>Atendió: {ticket.venta.cajeroNombre}</p>
         {ticket.comanda.zonaEntregaNombre && (
-          <p className="mt-1 font-bold">Zona: {ticket.comanda.zonaEntregaNombre}</p>
+          <p className="mt-1 font-extrabold">Zona: {ticket.comanda.zonaEntregaNombre}</p>
         )}
         {ticket.comanda.direccionEntrega && <p>Dir: {ticket.comanda.direccionEntrega}</p>}
         {ticket.comanda.referenciaEntrega && <p>Ref entrega: {ticket.comanda.referenciaEntrega}</p>}
       </div>
 
-      <div className="space-y-2 py-3">
+      <div className="space-y-2.5 py-3 text-black">
         {ticket.venta.detalles.map((item) => {
           const parsed = parsearNotasPersonalizacion(item.notas);
           return (
@@ -214,22 +258,22 @@ function renderComandaContenido(
               key={item.id}
               className={
                 parsed.esCombo
-                  ? 'ml-3 border-b border-dotted border-slate-400 border-l-2 border-l-slate-900 pb-1.5 pl-2'
-                  : 'border-b border-dotted border-slate-400 pb-1.5'
+                  ? 'ml-2.5 border-b border-dashed border-black border-l-[3px] border-l-black pb-2 pl-2'
+                  : 'border-b border-dashed border-black pb-2'
               }
             >
-              <p className="min-w-0 break-words text-sm font-bold">
-                {parsed.esCombo ? '↳ [COMBO] ' : ''}[{item.cantidad}] {item.nombrePlatillo}
+              <p className="ticket-item-cocina min-w-0 break-words text-[15px] font-black leading-snug">
+                {parsed.esCombo ? '» [COMBO] ' : ''}[{item.cantidad}] {item.nombrePlatillo}
                 {!!item.cantidadCortesia && ` · ${item.cantidadCortesia} de cortesía`}
               </p>
               {parsed.cambios.length > 0 && (
-                <div className="mt-1 ml-2 space-y-0.5 border-l-2 border-slate-700 pl-2">
+                <div className="mt-1 ml-1 space-y-1">
                   {parsed.cambios.map((cambio, idx) => (
                     <p
                       key={idx}
-                      className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-slate-900"
+                      className="ticket-nota-cocina border-l-[3px] border-black bg-amber-50 py-0.5 pl-2 text-xs font-extrabold text-black"
                     >
-                      ↳ {cambio}
+                      » {cambio}
                     </p>
                   ))}
                 </div>
@@ -238,7 +282,7 @@ function renderComandaContenido(
           );
         })}
         {(ticket.comanda.costoEnvio ?? 0) > 0 && (
-          <div className="flex justify-between gap-2 border-t border-dashed border-slate-500 pt-1.5 font-bold">
+          <div className="flex justify-between gap-2 border-t border-dashed border-black pt-1.5 font-extrabold">
             <span>ENVÍO A DOMICILIO:</span>
             <span className="shrink-0 whitespace-nowrap tabular-nums">
               {formatCurrency(ticket.comanda.costoEnvio ?? 0)}
@@ -255,51 +299,51 @@ function renderEntregaContenido(ticket: TicketImprimibleModel) {
 
   return (
     <>
-      <div className="border-b-2 border-dashed border-slate-900 pb-2 text-center">
-        <p className="text-base font-black tracking-wide">TICKET DE ENTREGA</p>
-        <p className="text-sm font-bold">{ticket.entrega.numeroPedido}</p>
-        <p className="mt-1 rounded bg-slate-900 px-2 py-0.5 text-xs font-black text-white">
+      <div className="border-b-2 border-dashed border-black pb-2 text-center text-black">
+        <p className="ticket-titulo text-base font-black tracking-wide">TICKET DE ENTREGA</p>
+        <p className="ticket-subtitulo text-sm font-black">{ticket.entrega.numeroPedido}</p>
+        <p className="ticket-banner mt-1 border-2 border-black px-2 py-0.5 text-xs font-black text-black">
           {ticket.entrega.modalidadPago === 'PREPAGADO'
             ? 'PREPAGADO · NO COBRAR'
             : `CONTRA ENTREGA · COBRAR ${formatCurrency(ticket.entrega.total)}`}
         </p>
       </div>
 
-      <div className="space-y-0.5 border-b border-dashed border-slate-500 py-2">
+      <div className="space-y-0.5 border-b border-dashed border-black py-2 font-semibold text-black">
         <p className="font-bold">Cliente: {ticket.entrega.clienteNombre}</p>
-        <p>Tel: {ticket.entrega.clienteTelefono}</p>
+        <p className="font-bold">Tel: {ticket.entrega.clienteTelefono}</p>
         <p className="font-bold">Zona: {ticket.entrega.zonaNombre}</p>
-        <p>Dir: {ticket.entrega.direccion}</p>
+        <p className="font-bold">Dir: {ticket.entrega.direccion}</p>
         {ticket.entrega.referencia && <p>Ref: {ticket.entrega.referencia}</p>}
         {ticket.entrega.observaciones && (
-          <p className="mt-1 rounded bg-amber-100 px-1.5 py-0.5 font-bold">
+          <p className="ticket-nota-cocina mt-1 border-l-[3px] border-black bg-amber-50 py-0.5 pl-2 font-extrabold">
             OBS: {ticket.entrega.observaciones}
           </p>
         )}
       </div>
 
-      <div className="space-y-1.5 border-b border-dashed border-slate-500 py-2">
+      <div className="space-y-1.5 border-b border-dashed border-black py-2 text-black">
         {ticket.venta.detalles.map((item) => {
           const parsed = parsearNotasPersonalizacion(item.notas);
           return (
             <div
               key={item.id}
-              className={parsed.esCombo ? 'ml-3 border-l-2 border-slate-400 pl-2' : undefined}
+              className={parsed.esCombo ? 'ml-2.5 border-l-2 border-black pl-2' : undefined}
             >
-              <div className="flex items-start justify-between gap-2">
+              <div className="ticket-item flex items-start justify-between gap-2 font-bold">
                 <span className="min-w-0 break-words">
-                  {parsed.esCombo && <span className="font-bold">↳ [Combo] </span>}
+                  {parsed.esCombo && <span className="font-black">» [Combo] </span>}
                   {item.cantidad}x {item.nombrePlatillo}
                 </span>
-                <span className="shrink-0 whitespace-nowrap tabular-nums">
+                <span className="shrink-0 whitespace-nowrap font-bold tabular-nums">
                   {formatCurrency(item.subtotal)}
                 </span>
               </div>
               {parsed.cambios.length > 0 && (
-                <div className="mt-0.5 ml-2 space-y-0.5 border-l border-slate-400 pl-2 text-[11px] text-slate-700">
+                <div className="ticket-subnota mt-0.5 ml-2 space-y-0.5 border-l-2 border-black pl-2 text-xs font-bold text-black">
                   {parsed.cambios.map((cambio, idx) => (
                     <p key={idx} className="break-words">
-                      ↳ {cambio}
+                      » {cambio}
                     </p>
                   ))}
                 </div>
@@ -307,7 +351,7 @@ function renderEntregaContenido(ticket: TicketImprimibleModel) {
             </div>
           );
         })}
-        <div className="flex items-start justify-between gap-2 border-t border-dotted border-slate-400 pt-1 font-semibold">
+        <div className="ticket-item flex items-start justify-between gap-2 border-t border-dashed border-black pt-1 font-bold">
           <span className="min-w-0 break-words">Envío ({ticket.entrega.zonaNombre})</span>
           <span className="shrink-0 whitespace-nowrap tabular-nums">
             {formatCurrency(ticket.entrega.costoEnvio)}
@@ -315,8 +359,8 @@ function renderEntregaContenido(ticket: TicketImprimibleModel) {
         </div>
       </div>
 
-      <div className="space-y-1 pt-2">
-        <div className="flex justify-between gap-2 text-sm font-black">
+      <div className="space-y-1 pt-2 font-semibold text-black">
+        <div className="ticket-total flex justify-between gap-2 text-[15px] font-black">
           <span>TOTAL:</span>
           <span className="shrink-0 whitespace-nowrap tabular-nums">
             {formatCurrency(ticket.entrega.total)}
@@ -326,7 +370,7 @@ function renderEntregaContenido(ticket: TicketImprimibleModel) {
           <>
             <p>Método esperado: {ticket.entrega.metodoPagoEsperado}</p>
             {ticket.entrega.montoConQuePaga !== null && ticket.entrega.montoConQuePaga > ticket.entrega.total && (
-              <p className="font-bold">
+              <p className="font-extrabold">
                 Paga con {formatCurrency(ticket.entrega.montoConQuePaga)} · Llevar vuelto:{' '}
                 {formatCurrency(ticket.entrega.montoConQuePaga - ticket.entrega.total)}
               </p>
@@ -340,16 +384,15 @@ function renderEntregaContenido(ticket: TicketImprimibleModel) {
 
 /**
  * Modal de vista previa e impresión térmica 80mm en un solo clic:
- * 1. Factura del cliente (o Ticket de entrega) (corte)
- * 2. Comanda Mostrador (corte)
- * 3. Ticket de entrega (si acompaña a factura en domicilio) (corte)
- * 4. Comanda Cocina — SIEMPRE DE ÚLTIMO (corte)
+ * 1. Factura (Cliente) (corte)
+ * 2. Factura (Copia Caja) (corte)
+ * 3. Comanda Cocina — SIEMPRE DE ÚLTIMO (corte)
  */
 export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   ticket,
   includeFactura = true,
+  copiasFactura,
   includeComanda = true,
-  includeComandaMostrador = true,
   includeEntrega = true,
   autoPrint = false,
   reimpresionComanda,
@@ -412,11 +455,8 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   };
 
   const mostrarComandaCocina = Boolean(ticket?.comanda && includeComanda);
-  const mostrarEntrega = Boolean(ticket?.entrega && includeEntrega);
-  // Comanda de mostrador acompaña tanto a la venta con factura como a pedidos a domicilio/entrega
-  const mostrarComandaMostrador = Boolean(
-    ticket?.comanda && includeComanda && includeComandaMostrador && (includeFactura || mostrarEntrega),
-  );
+  const mostrarEntrega = Boolean(ticket?.entrega && includeEntrega && !includeFactura);
+  const copiasFacturaEfectivas: 1 | 2 = includeFactura ? (copiasFactura ?? 2) : 1;
   const soloComandaCocina = mostrarComandaCocina && !includeFactura && !mostrarEntrega;
   const esReimpresionComanda = reimpresionComanda ?? soloComandaCocina;
 
@@ -425,9 +465,16 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
     if (includeFactura) {
       hojasOrdenadas.push({
         key: 'factura-cliente',
-        etiqueta: '1 · Factura',
+        etiqueta: copiasFacturaEfectivas > 1 ? '1 · Factura (Cliente)' : '1 · Factura',
         contenido: renderFacturaContenido(ticket),
       });
+      if (copiasFacturaEfectivas === 2) {
+        hojasOrdenadas.push({
+          key: 'factura-copia',
+          etiqueta: '2 · Factura (Copia Caja)',
+          contenido: renderFacturaContenido(ticket, 'COPIA CAJA'),
+        });
+      }
     } else if (mostrarEntrega) {
       hojasOrdenadas.push({
         key: 'ticket-entrega',
@@ -435,25 +482,11 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
         contenido: renderEntregaContenido(ticket),
       });
     }
-    if (mostrarComandaMostrador) {
-      hojasOrdenadas.push({
-        key: 'comanda-mostrador',
-        etiqueta: `${hojasOrdenadas.length + 1} · Comanda Mostrador`,
-        contenido: renderComandaContenido(ticket, 'COMANDA MOSTRADOR', false),
-      });
-    }
-    if (includeFactura && mostrarEntrega) {
-      hojasOrdenadas.push({
-        key: 'ticket-entrega',
-        etiqueta: `${hojasOrdenadas.length + 1} · Ticket de entrega`,
-        contenido: renderEntregaContenido(ticket),
-      });
-    }
     if (mostrarComandaCocina) {
       hojasOrdenadas.push({
         key: 'comanda-cocina',
         etiqueta: `${hojasOrdenadas.length + 1} · Comanda Cocina`,
-        contenido: renderComandaContenido(ticket, 'COMANDA COCINA', esReimpresionComanda),
+        contenido: renderComandaCocinaContenido(ticket, esReimpresionComanda),
       });
     }
   }
@@ -475,31 +508,35 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
           !ticket.venta.pendienteCobro &&
           (!configImpresoras.abrirGavetaSoloEfectivo || ticket.venta.metodoPago === 'EFECTIVO');
 
-        const hayHojasPreviasACocina =
-          includeFactura || mostrarComandaMostrador || mostrarEntrega;
+        const destinoCaja = targetCaja || targetCocina!;
+        const destinoCocina =
+          targetCaja && targetCocina && !sonDestinosIguales(targetCaja, targetCocina)
+            ? targetCocina
+            : destinoCaja;
 
-        if (mostrarComandaCocina && hayHojasPreviasACocina) {
-          // Siempre enviamos primero Factura -> Comanda Mostrador (y Entrega si aplica)
-          // y de último Comanda Cocina en un envío separado: así se garantiza el orden exacto
-          // tanto con 2 impresoras como con 1 sola impresora (incluso con print-agent previo).
-          const destinoCaja = targetCaja || targetCocina!;
-          const destinoCocina =
-            targetCaja && targetCocina && !sonDestinosIguales(targetCaja, targetCocina)
-              ? targetCocina
-              : destinoCaja;
-
+        // Orden estricto: primero las 2 facturas (o entrega) y de último solo Comanda Cocina.
+        if (includeFactura) {
           await printAgentService.imprimirTicket({
-            destino: 'PAQUETE',
+            destino: 'CAJA',
             target: destinoCaja,
             ticket,
             opciones: {
-              incluirFactura: includeFactura,
-              incluirComandaCocina: false,
-              incluirComandaMostrador: mostrarComandaMostrador,
-              incluirEntrega: mostrarEntrega,
+              copias: copiasFacturaEfectivas,
               abrirGaveta: debeAbrirGaveta,
             },
           });
+        } else if (mostrarEntrega) {
+          await printAgentService.imprimirTicket({
+            destino: 'ENTREGA',
+            target: destinoCaja,
+            ticket,
+            opciones: {
+              abrirGaveta: false,
+            },
+          });
+        }
+
+        if (mostrarComandaCocina) {
           await printAgentService.imprimirTicket({
             destino: 'COCINA',
             target: destinoCocina,
@@ -507,25 +544,6 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
             opciones: {
               esReimpresion: esReimpresionComanda,
               abrirGaveta: false,
-            },
-          });
-        } else {
-          // Ticket único (solo factura, solo entrega o solo comanda de cocina)
-          const targetUnico =
-            (soloComandaCocina && targetCocina) ||
-            targetCaja ||
-            targetCocina!;
-          await printAgentService.imprimirTicket({
-            destino: 'PAQUETE',
-            target: targetUnico,
-            ticket,
-            opciones: {
-              incluirFactura: includeFactura,
-              incluirComandaCocina: mostrarComandaCocina,
-              incluirComandaMostrador: mostrarComandaMostrador,
-              incluirEntrega: mostrarEntrega,
-              abrirGaveta: debeAbrirGaveta,
-              esReimpresion: esReimpresionComanda,
             },
           });
         }
@@ -542,7 +560,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
       return;
     }
 
-    // Impresión estándar del navegador: 1 solo clic imprime las 3 hojas en orden con corte entre páginas
+    // Impresión estándar del navegador: 1 solo clic imprime las hojas en orden con corte entre páginas
     window.print();
     setImpreso(true);
   }, [
@@ -551,10 +569,9 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
     agenteConectado,
     configImpresoras,
     includeFactura,
+    copiasFacturaEfectivas,
     esReimpresionComanda,
-    soloComandaCocina,
     mostrarComandaCocina,
-    mostrarComandaMostrador,
     mostrarEntrega,
   ]);
 
@@ -753,7 +770,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
                   <span className="rounded-full bg-slate-200 px-3 py-0.5 text-[11px] font-bold text-slate-700">
                     {hoja.etiqueta}
                   </span>
-                  <div className="mx-auto w-full max-w-[300px] rounded-xl border border-slate-300 bg-white p-4 font-mono text-xs text-slate-900 shadow-sm">
+                  <div className="mx-auto w-full max-w-[300px] rounded-xl border border-slate-300 bg-white p-4 font-sans text-[13px] font-medium leading-snug text-black shadow-sm">
                     {hoja.contenido}
                   </div>
                 </div>

@@ -11,6 +11,8 @@ const GS = 0x1d;
 const CMD = {
   INIT: Buffer.from([ESC, 0x40]),
   CODEPAGE_CP858: Buffer.from([ESC, 0x74, 19]),
+  FONT_A: Buffer.from([ESC, 0x4d, 0x00]),
+  LINE_SPACING_DEFAULT: Buffer.from([ESC, 0x32]),
   ALIGN_LEFT: Buffer.from([ESC, 0x61, 0]),
   ALIGN_CENTER: Buffer.from([ESC, 0x61, 1]),
   BOLD_ON: Buffer.from([ESC, 0x45, 1]),
@@ -41,6 +43,7 @@ const CP858_MAP = {
   '¡': 0xad,
   '¿': 0xa8,
   '·': 0xfa,
+  '»': 0xaf,
   '—': 0x2d,
   '–': 0x2d,
   '°': 0xf8,
@@ -187,16 +190,17 @@ function generarEscPosFactura(ticket, opciones = {}) {
   const columnas = Number(opciones.columnas) || 48;
   const abrirGaveta = Boolean(opciones.abrirGaveta);
   const etiquetaCopia = opciones.etiquetaCopia ? String(opciones.etiquetaCopia) : '';
-  const chunks = [CMD.INIT, CMD.CODEPAGE_CP858];
+  const entrega = ticket.entrega || null;
+  const chunks = [CMD.INIT, CMD.CODEPAGE_CP858, CMD.FONT_A, CMD.LINE_SPACING_DEFAULT];
 
   if (abrirGaveta) {
     chunks.push(CMD.OPEN_DRAWER_PIN2);
   }
 
-  // Encabezado centrado
-  chunks.push(CMD.ALIGN_CENTER, CMD.BOLD_ON);
+  // Encabezado centrado en Font A + negrita para máxima nitidez
+  chunks.push(CMD.ALIGN_CENTER, CMD.BOLD_ON, CMD.SIZE_DOUBLE_H);
   chunks.push(linea((ticket.sucursal?.nombre || 'POS RESTAURANTE').toUpperCase()));
-  chunks.push(CMD.BOLD_OFF);
+  chunks.push(CMD.SIZE_NORMAL, CMD.BOLD_OFF);
   if (ticket.sucursal?.nit) chunks.push(linea(`NIT: ${ticket.sucursal.nit}`));
   if (ticket.sucursal?.direccion) {
     for (const l of dividirTexto(ticket.sucursal.direccion, columnas)) {
@@ -206,57 +210,88 @@ function generarEscPosFactura(ticket, opciones = {}) {
   if (ticket.sucursal?.telefono) chunks.push(linea(`Tel: ${ticket.sucursal.telefono}`));
 
   chunks.push(linea(''));
-  chunks.push(CMD.BOLD_ON);
+  chunks.push(CMD.BOLD_ON, CMD.SIZE_DOUBLE_H);
   const reimp = Number(ticket.factura?.reimpresionesCount || 0) > 0
     ? ` (COPIA #${ticket.factura.reimpresionesCount})`
     : '';
   chunks.push(linea(`FACTURA ${ticket.factura?.numeroCompleto || ''}${reimp}`));
   if (etiquetaCopia) {
-    chunks.push(linea(etiquetaCopia.toUpperCase()));
+    chunks.push(linea(`*** ${etiquetaCopia.toUpperCase()} ***`));
+  }
+  chunks.push(CMD.SIZE_NORMAL);
+  if (entrega) {
+    chunks.push(
+      linea(
+        entrega.modalidadPago === 'PREPAGADO'
+          ? 'PREPAGADO - NO COBRAR'
+          : `CONTRA ENTREGA - COBRAR ${formatearMoneda(entrega.total)}`,
+      ),
+    );
   }
   if (ticket.factura?.estado === 'ANULADA') {
     chunks.push(linea('*** ANULADA ***'));
   }
   chunks.push(CMD.BOLD_OFF);
-  chunks.push(CMD.ALIGN_LEFT, separador(columnas, '-'));
+  chunks.push(CMD.ALIGN_LEFT, separador(columnas, '='));
 
   // Datos generales
   chunks.push(linea(`Fecha: ${formatearFechaHora(ticket.factura?.createdAt)}`));
-  chunks.push(linea(`Cliente: ${ticket.factura?.clienteNombre || 'Consumidor Final'}`));
+  chunks.push(CMD.BOLD_ON, linea(`Cliente: ${ticket.factura?.clienteNombre || 'Consumidor Final'}`), CMD.BOLD_OFF);
   chunks.push(linea(`NIT: ${ticket.factura?.clienteNit || 'CF'}`));
+  if (entrega?.clienteTelefono) {
+    chunks.push(CMD.BOLD_ON, linea(`Tel: ${entrega.clienteTelefono}`), CMD.BOLD_OFF);
+  }
   const mesaTxt = ticket.comanda?.mesaNumero ? ` (${ticket.comanda.mesaNumero})` : '';
   chunks.push(linea(`Servicio: ${ticket.venta?.tipoServicio || 'MOSTRADOR'}${mesaTxt}`));
   if (ticket.factura?.zonaEntregaNombre) {
-    chunks.push(linea(`Zona entrega: ${ticket.factura.zonaEntregaNombre}`));
+    chunks.push(CMD.BOLD_ON, linea(`Zona entrega: ${ticket.factura.zonaEntregaNombre}`), CMD.BOLD_OFF);
   }
-  if (ticket.venta?.tipoServicio === 'DELIVERY' && ticket.factura?.clienteDireccion) {
-    for (const l of dividirTexto(`Dir: ${ticket.factura.clienteDireccion}`, columnas)) {
+  const dirEntrega = entrega?.direccion || ticket.factura?.clienteDireccion;
+  if (ticket.venta?.tipoServicio === 'DELIVERY' && dirEntrega) {
+    chunks.push(CMD.BOLD_ON);
+    for (const l of dividirTexto(`Dir: ${dirEntrega}`, columnas)) {
+      chunks.push(linea(l));
+    }
+    chunks.push(CMD.BOLD_OFF);
+  }
+  if (entrega?.referencia) {
+    for (const l of dividirTexto(`Ref: ${entrega.referencia}`, columnas)) {
       chunks.push(linea(l));
     }
   }
+  if (entrega?.observaciones) {
+    chunks.push(CMD.BOLD_ON);
+    for (const l of dividirTexto(`OBS: ${entrega.observaciones}`, columnas)) {
+      chunks.push(linea(l));
+    }
+    chunks.push(CMD.BOLD_OFF);
+  }
   if (ticket.comanda?.nombreTurno) {
-    chunks.push(linea(`Turno/Entrega: ${ticket.comanda.nombreTurno}`));
+    chunks.push(CMD.BOLD_ON, linea(`Turno/Entrega: ${ticket.comanda.nombreTurno}`), CMD.BOLD_OFF);
   }
   chunks.push(linea(`Atendió: ${ticket.venta?.cajeroNombre || ''}`));
   chunks.push(separador(columnas, '-'));
 
-  // Detalle de productos con cambios y combos tabulados como índice
+  // Detalle de productos en negrita para lectura clara en papel térmico
   chunks.push(CMD.BOLD_ON, parColumnas('CANT / DESC', 'SUBTOTAL', columnas), CMD.BOLD_OFF);
+  chunks.push(separador(columnas, '-'));
   for (const item of ticket.venta?.detalles || []) {
     const cortesia = item.cantidadCortesia ? ` · ${item.cantidadCortesia} de cortesía` : '';
     const parsed = parsearNotasPersonalizacion(item.notas);
     const descripcion = parsed.esCombo
-      ? `   > [Combo] ${item.cantidad}x ${item.nombrePlatillo}${cortesia}`
+      ? `  » [Combo] ${item.cantidad}x ${item.nombrePlatillo}${cortesia}`
       : `${item.cantidad}x ${item.nombrePlatillo}${cortesia}`;
     chunks.push(
+      CMD.BOLD_ON,
       parColumnas(
         descripcion,
         formatearMoneda(item.subtotal),
         columnas,
-        parsed.esCombo ? '     ' : '',
+        parsed.esCombo ? '    ' : '',
       ),
+      CMD.BOLD_OFF,
     );
-    const prefijoSub = parsed.esCombo ? '     - ' : '   > ';
+    const prefijoSub = parsed.esCombo ? '    » ' : '  » ';
     for (const cambio of parsed.cambios) {
       chunks.push(...lineasTabuladas(cambio, prefijoSub, columnas));
     }
@@ -264,7 +299,9 @@ function generarEscPosFactura(ticket, opciones = {}) {
   if (Number(ticket.factura?.costoEnvio || 0) > 0) {
     const zona = ticket.factura.zonaEntregaNombre ? ` (${ticket.factura.zonaEntregaNombre})` : '';
     chunks.push(
+      CMD.BOLD_ON,
       parColumnas(`Envío a domicilio${zona}`, formatearMoneda(ticket.factura.costoEnvio), columnas),
+      CMD.BOLD_OFF,
     );
   }
   chunks.push(separador(columnas, '-'));
@@ -279,16 +316,27 @@ function generarEscPosFactura(ticket, opciones = {}) {
     CMD.SIZE_NORMAL,
     CMD.BOLD_OFF,
   );
-  chunks.push(separador(columnas, '-'));
+  chunks.push(separador(columnas, '='));
 
   // Pago
   const metodo = ticket.venta?.pendienteCobro ? 'Pendiente de pago' : ticket.venta?.metodoPago === 'SIN_COBRO'
     ? 'Cortesía · sin cobro'
     : ticket.venta?.metodoPago || 'EFECTIVO';
-  chunks.push(linea(`Pago: ${metodo}`));
+  chunks.push(CMD.BOLD_ON, linea(`Pago: ${metodo}`), CMD.BOLD_OFF);
   if (!ticket.venta?.pendienteCobro && ticket.venta?.metodoPago === 'EFECTIVO') {
     chunks.push(linea(`Recibido: ${formatearMoneda(ticket.venta.montoRecibido)}`));
-    chunks.push(linea(`Cambio: ${formatearMoneda(ticket.venta.cambio)}`));
+    chunks.push(CMD.BOLD_ON, linea(`Cambio: ${formatearMoneda(ticket.venta.cambio)}`), CMD.BOLD_OFF);
+  }
+  if (entrega?.modalidadPago === 'CONTRA_ENTREGA') {
+    chunks.push(linea(`Método esperado: ${entrega.metodoPagoEsperado || 'EFECTIVO'}`));
+    if (entrega.montoConQuePaga != null && Number(entrega.montoConQuePaga) > Number(entrega.total)) {
+      const vuelto = Number(entrega.montoConQuePaga) - Number(entrega.total);
+      chunks.push(
+        CMD.BOLD_ON,
+        linea(`Paga con ${formatearMoneda(entrega.montoConQuePaga)} - Llevar vuelto: ${formatearMoneda(vuelto)}`),
+        CMD.BOLD_OFF,
+      );
+    }
   }
   if (ticket.factura?.felUuid) {
     chunks.push(linea(`FEL UUID: ${ticket.factura.felUuid}`));
@@ -327,7 +375,7 @@ function generarEscPosComanda(ticket, opciones = {}) {
   }
 
   // Las comandas NUNCA incluyen pulso de gaveta de efectivo
-  const chunks = [CMD.INIT, CMD.CODEPAGE_CP858];
+  const chunks = [CMD.INIT, CMD.CODEPAGE_CP858, CMD.FONT_A, CMD.LINE_SPACING_DEFAULT];
 
   chunks.push(CMD.ALIGN_CENTER, CMD.BOLD_ON, CMD.SIZE_DOUBLE_WH);
   chunks.push(linea(titulo));
@@ -403,21 +451,22 @@ function generarEscPosComandaMostrador(ticket, opciones = {}) {
 
 /**
  * Paquete completo en un solo envío (con corte automático tras cada hoja):
- * 1. Factura del cliente (abre gaveta si aplica) o Ticket de entrega -> corte
- * 2. Comanda Mostrador -> corte
- * 3. Ticket de Entrega (si acompaña a factura en domicilio) -> corte
- * 4. Comanda Cocina (siempre de último) -> corte
+ * 1. Factura (Cliente, abre gaveta si aplica) -> corte
+ * 2. Factura (Copia Caja) -> corte
+ * 3. Comanda Cocina (siempre de último) -> corte
  */
 function generarEscPosPaquete(ticket, opciones = {}) {
   const partes = [];
   const incluirFactura = opciones.incluirFactura !== false;
+  const copiasFactura = Math.max(1, Math.min(2, Number(opciones.copiasFactura) || 2));
   const incluirComandaCocina = opciones.incluirComandaCocina !== false && Boolean(ticket.comanda);
-  const incluirComandaMostrador = opciones.incluirComandaMostrador !== false && Boolean(ticket.comanda);
-  const incluirEntrega = Boolean(opciones.incluirEntrega && ticket.entrega);
+  const incluirComandaMostrador = Boolean(opciones.incluirComandaMostrador && ticket.comanda);
+  const incluirEntrega = Boolean(opciones.incluirEntrega && ticket.entrega && !incluirFactura);
 
   if (incluirFactura) {
     partes.push(
-      generarEscPosFactura(ticket, {
+      generarEscPosFacturaDoble(ticket, {
+        copias: copiasFactura,
         columnas: opciones.columnas,
         abrirGaveta: Boolean(opciones.abrirGaveta),
       }),
@@ -432,9 +481,6 @@ function generarEscPosPaquete(ticket, opciones = {}) {
         esReimpresion: false,
       }),
     );
-  }
-  if (incluirFactura && incluirEntrega) {
-    partes.push(generarEscPosEntrega(ticket, { columnas: opciones.columnas }));
   }
   if (incluirComandaCocina) {
     partes.push(
@@ -457,7 +503,7 @@ function generarEscPosEntrega(ticket, opciones = {}) {
     throw new Error('El ticket no contiene datos de entrega a domicilio.');
   }
 
-  const chunks = [CMD.INIT, CMD.CODEPAGE_CP858];
+  const chunks = [CMD.INIT, CMD.CODEPAGE_CP858, CMD.FONT_A, CMD.LINE_SPACING_DEFAULT];
   chunks.push(CMD.ALIGN_CENTER, CMD.BOLD_ON, CMD.SIZE_DOUBLE_H);
   chunks.push(linea('TICKET DE ENTREGA'));
   chunks.push(CMD.SIZE_NORMAL, linea(entrega.numeroPedido || ''));
