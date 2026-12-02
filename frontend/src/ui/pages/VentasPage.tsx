@@ -491,7 +491,8 @@ export const VentasPage: React.FC = () => {
 
       <PrintTicketsModal
         ticket={ticketImprimir}
-        includeComanda={ticketImprimir?.venta.tipoServicio !== 'DELIVERY'}
+        includeFactura
+        includeComanda
         autoPrint
         onClose={() => setTicketImprimir(null)}
       />

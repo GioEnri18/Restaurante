@@ -1207,9 +1207,9 @@ export const DomiciliosPage: React.FC = () => {
                                     Imprimir
                                   </button>
                                 )}
-                                {p.tipoEntrega === 'DELIVERY' &&
-                                  (p.estado === 'EN_RUTA' ||
-                                    (!esVistaRepartidor && p.estado === 'ENTREGADO')) && (
+                                {esVistaRepartidor &&
+                                  p.tipoEntrega === 'DELIVERY' &&
+                                  p.estado === 'EN_RUTA' && (
                                     <button
                                       type="button"
                                       onClick={() => imprimirPedido(p, 'entrega')}
