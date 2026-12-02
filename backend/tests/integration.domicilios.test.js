@@ -415,18 +415,17 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     const comandaTrasListo = await Comanda.findByPk(comandaInicialId);
     assert.equal(comandaTrasListo.estadoCocina, EstadoComanda.LISTA);
 
-    // CHEF no puede despachar a EN_RUTA -> 403
+    // CHEF y CAJERO no pueden despachar un DELIVERY a EN_RUTA -> 403 (solo el motorista)
     const chefRuta = await api('PATCH', `/domicilios/pedidos/${pedido.id}/estado`, chef.jwt, {
       estadoNuevo: EstadoPedidoDomicilio.EN_RUTA,
     });
     assert.equal(chefRuta.status, 403);
-    const salidaSinRepartidor = await api('PATCH', `/domicilios/pedidos/${pedido.id}/estado`, cajero.jwt, {
+    const salidaPorCaja = await api('PATCH', `/domicilios/pedidos/${pedido.id}/estado`, cajero.jwt, {
       estadoNuevo: EstadoPedidoDomicilio.EN_RUTA,
-      repartidorId: repartidor1.actor.id,
     });
-    assert.equal(salidaSinRepartidor.status, 409);
+    assert.equal(salidaPorCaja.status, 403);
 
-    // 3. El primer repartidor toma el pedido y el segundo no puede reclamarlo.
+    // 3. El primer repartidor acepta el pedido -> queda automáticamente EN_RUTA y el segundo no puede reclamarlo.
     const disponibles = await api('GET', '/domicilios/pedidos/disponibles', repartidor1.jwt);
     assert.equal(disponibles.status, 200);
     const disponible = disponibles.body.data.find((p) => p.id === pedido.id);
@@ -434,12 +433,19 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal('clienteTelefono' in disponible, false);
     const rAsig = await api('POST', `/domicilios/pedidos/${pedido.id}/tomar`, repartidor1.jwt);
     assert.equal(rAsig.status, 200);
+    assert.equal(rAsig.body.data.estado, EstadoPedidoDomicilio.EN_RUTA);
+    // Reintento idempotente del mismo motorista devuelve 200 manteniendo EN_RUTA
+    const reintentoMismoRep = await api('POST', `/domicilios/pedidos/${pedido.id}/tomar`, repartidor1.jwt);
+    assert.equal(reintentoMismoRep.status, 200);
+    assert.equal(reintentoMismoRep.body.data.estado, EstadoPedidoDomicilio.EN_RUTA);
     const segundaToma = await api('POST', `/domicilios/pedidos/${pedido.id}/tomar`, repartidor2.jwt);
     assert.equal(segundaToma.status, 409);
     const colaTrasToma = await api('GET', '/domicilios/pedidos/disponibles?limit=15', admin.jwt);
     assert.ok(!colaTrasToma.body.data.some((p) => p.id === pedido.id));
     const tomados = await api('GET', '/domicilios/pedidos?tomados=true', admin.jwt);
-    assert.equal(tomados.body.data.find((p) => p.id === pedido.id)?.repartidor.id, repartidor1.actor.id);
+    const pedidoTomadoAdmin = tomados.body.data.find((p) => p.id === pedido.id);
+    assert.equal(pedidoTomadoAdmin?.repartidor.id, repartidor1.actor.id);
+    assert.equal(pedidoTomadoAdmin?.estado, EstadoPedidoDomicilio.EN_RUTA);
     const tomadosCaja = await api('GET', `/domicilios/pedidos?tomados=true&repartidorId=${repartidor1.actor.id}`, cajero.jwt);
     assert.equal(tomadosCaja.status, 200);
     assert.equal(tomadosCaja.body.data.find((p) => p.id === pedido.id)?.repartidor.id, repartidor1.actor.id);
@@ -451,11 +457,7 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     const rep2Detalle = await api('GET', `/domicilios/pedidos/${pedido.id}`, repartidor2.jwt);
     assert.equal(rep2Detalle.status, 403);
 
-    // 4. Repartidor1 despacha EN_RUTA -> ENTREGADO
-    const rRuta = await api('PATCH', `/domicilios/pedidos/${pedido.id}/estado`, repartidor1.jwt, {
-      estadoNuevo: EstadoPedidoDomicilio.EN_RUTA,
-    });
-    assert.equal(rRuta.status, 200);
+    // 4. Repartidor1 ya está EN_RUTA tras aceptar -> marca ENTREGADO
     const rEntregado = await api('PATCH', `/domicilios/pedidos/${pedido.id}/estado`, repartidor1.jwt, {
       estadoNuevo: EstadoPedidoDomicilio.ENTREGADO,
     });
@@ -638,7 +640,6 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     await DomiciliosService.actualizarEstado(chef.actor, pPrep.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.EN_PREPARACION }, CLIENT_META);
     await DomiciliosService.actualizarEstado(chef.actor, pPrep.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.LISTO }, CLIENT_META);
     await DomiciliosService.tomarPedido(repartidor1.actor, pPrep.pedido.id, CLIENT_META);
-    await DomiciliosService.actualizarEstado(repartidor1.actor, pPrep.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.EN_RUTA }, CLIENT_META);
 
     // Sin credenciales de supervisor (cajero no tiene facturas:anular) -> 400
     const sinSup = await api('PATCH', `/domicilios/pedidos/${pPrep.pedido.id}/estado`, cajero.jwt, {
@@ -1072,7 +1073,6 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     );
     await DomiciliosService.actualizarEstado(chef.actor, pFall.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.LISTO }, CLIENT_META);
     await DomiciliosService.tomarPedido(repartidor1.actor, pFall.pedido.id, CLIENT_META);
-    await DomiciliosService.actualizarEstado(repartidor1.actor, pFall.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.EN_RUTA }, CLIENT_META);
     const fallidoCerrada = await DomiciliosService.actualizarEstado(
       repartidor1.actor,
       pFall.pedido.id,
@@ -1107,7 +1107,6 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     );
     await DomiciliosService.actualizarEstado(chef.actor, pLiq.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.LISTO }, CLIENT_META);
     await DomiciliosService.tomarPedido(repartidor1.actor, pLiq.pedido.id, CLIENT_META);
-    await DomiciliosService.actualizarEstado(repartidor1.actor, pLiq.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.EN_RUTA }, CLIENT_META);
     await DomiciliosService.actualizarEstado(repartidor1.actor, pLiq.pedido.id, { estadoNuevo: EstadoPedidoDomicilio.ENTREGADO }, CLIENT_META);
     await DomiciliosService.confirmarCobroRepartidor(repartidor1.actor, pLiq.pedido.id, CLIENT_META);
 
@@ -1235,13 +1234,8 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
       CLIENT_META,
     );
     assert.equal(listo.estado, EstadoPedidoDomicilio.LISTO);
-    await DomiciliosService.tomarPedido(repartidor1.actor, creado.pedido.id, CLIENT_META);
-    await DomiciliosService.actualizarEstado(
-      repartidor1.actor,
-      creado.pedido.id,
-      { estadoNuevo: EstadoPedidoDomicilio.EN_RUTA },
-      CLIENT_META,
-    );
+    const tomado = await DomiciliosService.tomarPedido(repartidor1.actor, creado.pedido.id, CLIENT_META);
+    assert.equal(tomado.estado, EstadoPedidoDomicilio.EN_RUTA);
     const entregado = await DomiciliosService.actualizarEstado(
       repartidor1.actor,
       creado.pedido.id,
@@ -1422,7 +1416,6 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     await DomiciliosService.actualizarEstado(chef.actor, pedFallDb.id, { estadoNuevo: EstadoPedidoDomicilio.EN_PREPARACION }, CLIENT_META);
     await DomiciliosService.actualizarEstado(chef.actor, pedFallDb.id, { estadoNuevo: EstadoPedidoDomicilio.LISTO }, CLIENT_META);
     await DomiciliosService.tomarPedido(repartidor1.actor, pedFallDb.id, CLIENT_META);
-    await DomiciliosService.actualizarEstado(repartidor1.actor, pedFallDb.id, { estadoNuevo: EstadoPedidoDomicilio.EN_RUTA }, CLIENT_META);
     await DomiciliosService.actualizarEstado(
       repartidor1.actor,
       pedFallDb.id,

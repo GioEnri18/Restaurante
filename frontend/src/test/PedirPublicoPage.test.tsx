@@ -230,10 +230,14 @@ describe('PedirPublicoPage (portal público + controles anti-abuso)', () => {
     );
 
     expect(await screen.findByText('Pepián de Pollo')).toBeInTheDocument();
-    // En Para llevar muestra precio base Q 100.00
+    // Al abrir /pedir inicia en Servicio a domicilio mostrando precioDomicilio (Q 110.00)
+    expect(screen.getByText('Q 110.00')).toBeInTheDocument();
+
+    // Si el cliente cambia a Para llevar muestra el precio base (Q 100.00)
+    await user.click(screen.getByRole('button', { name: /Para llevar/i }));
     expect(screen.getByText('Q 100.00')).toBeInTheDocument();
 
-    // Al cambiar a Servicio a domicilio muestra precioDomicilio del servidor (Q 110.00)
+    // Al volver a Servicio a domicilio retoma precioDomicilio del servidor (Q 110.00)
     await user.click(screen.getByRole('button', { name: /Servicio a domicilio/i }));
     expect(screen.getByText('Q 110.00')).toBeInTheDocument();
 

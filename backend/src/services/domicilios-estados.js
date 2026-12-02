@@ -82,6 +82,11 @@ function validarPermisoTransicion(user, pedido, estadoNuevo) {
     throw new ForbiddenError('No tienes permiso para actualizar el estado de pedidos a domicilio');
   }
 
+  // Solo el motorista (REPARTIDOR) puede poner en ruta un pedido DELIVERY
+  if (estadoNuevo === EN_RUTA && (pedido.tipoEntrega || 'DELIVERY') === 'DELIVERY' && rol !== 'REPARTIDOR') {
+    throw new ForbiddenError('Solo el motorista puede marcar el pedido en ruta');
+  }
+
   if (rol === ROL_ADMIN_CODIGO || rol === 'CAJERO') {
     return;
   }

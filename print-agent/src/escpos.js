@@ -337,7 +337,7 @@ function generarEscPosComanda(ticket, opciones = {}) {
   if (esReimpresion) {
     chunks.push(linea('*** REIMPRESIÓN ***'));
   }
-  if (titulo === 'COMANDA MOSTRADOR' && ticket.entrega?.modalidadPago === 'CONTRA_ENTREGA') {
+  if (titulo === 'COMANDA CAJA' && ticket.entrega?.modalidadPago === 'CONTRA_ENTREGA') {
     chunks.push(linea('PENDIENTE DE PAGO'));
   }
   const servicio = comanda.tipoServicio === 'MOSTRADOR' ? 'EN MOSTRADOR' : comanda.tipoServicio;
@@ -398,15 +398,15 @@ function generarEscPosComandaCocina(ticket, opciones = {}) {
 }
 
 function generarEscPosComandaMostrador(ticket, opciones = {}) {
-  return generarEscPosComanda(ticket, { ...opciones, titulo: 'COMANDA MOSTRADOR' });
+  return generarEscPosComanda(ticket, { ...opciones, titulo: 'COMANDA CAJA' });
 }
 
 /**
  * Paquete completo en un solo envío (con corte automático tras cada hoja):
  * 1. Factura del cliente (abre gaveta si aplica) o Ticket de entrega -> corte
- * 2. Comanda Mostrador -> corte
+ * 2. Comanda Caja -> corte
  * 3. Comanda Cocina -> corte
- * 4. Ticket de Entrega (solo si acompaña a factura en domicilio prepagado) -> corte
+ * 4. Ticket de Entrega (solo si acompaña a factura en domicilio) -> corte
  */
 function generarEscPosPaquete(ticket, opciones = {}) {
   const partes = [];

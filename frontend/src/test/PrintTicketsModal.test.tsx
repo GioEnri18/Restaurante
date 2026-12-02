@@ -59,7 +59,7 @@ const TICKET_MOCK: TicketImprimibleModel = {
   },
 };
 
-describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda Cocina)', () => {
+describe('PrintTicketsModal (1 clic -> Factura -> Comanda Caja -> Comanda Cocina)', () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.spyOn(printAgentService, 'verificarEstado').mockResolvedValue(false);
@@ -70,7 +70,7 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda C
     vi.restoreAllMocks();
   });
 
-  it('con 1 solo clic imprime en orden exacto: 1. Factura -> 2. Comanda Mostrador -> 3. Comanda Cocina', async () => {
+  it('con 1 solo clic imprime en orden exacto: 1. Factura -> 2. Comanda Caja -> 3. Comanda Cocina', async () => {
     const user = userEvent.setup();
     const capturasEnPrint: string[][] = [];
 
@@ -105,7 +105,7 @@ describe('PrintTicketsModal (1 clic -> Factura -> Comanda Mostrador -> Comanda C
       document.body.querySelectorAll<HTMLElement>('.print-only-root .print-ticket-page'),
     );
     expect(paginas[0].textContent).toContain('FACTURA A-000018');
-    expect(paginas[1].textContent).toContain('COMANDA MOSTRADOR');
+    expect(paginas[1].textContent).toContain('COMANDA CAJA');
     expect(paginas[2].textContent).toContain('COMANDA COCINA');
     expect(screen.getByText('Impreso')).toBeInTheDocument();
   });

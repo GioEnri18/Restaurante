@@ -314,7 +314,7 @@ export const DomiciliosPage: React.FC = () => {
         setPage(1);
         setDisponiblesPage(1);
         setSubVistaRepartidor('mis-entregas');
-        setFeedback('Pedido recibido. Ya aparece en tus entregas en curso.');
+        setFeedback('Pedido aceptado. Ya estás en ruta con esta entrega.');
         await cargarPedidos({ targetPage: 1, targetDisponiblesPage: 1 });
       } else {
         await domiciliosService.confirmarCobroRepartidor(id);
@@ -396,7 +396,8 @@ export const DomiciliosPage: React.FC = () => {
       if (pedido.estado === 'NUEVO') return 'EN_PREPARACION';
       if (pedido.estado === 'EN_PREPARACION') return 'LISTO';
       if (pedido.estado === 'LISTO') {
-        return pedido.tipoEntrega === 'LLEVAR' ? 'ENTREGADO' : 'EN_RUTA';
+        // Solo el motorista pone en ruta un pedido a domicilio al aceptarlo
+        return pedido.tipoEntrega === 'LLEVAR' ? 'ENTREGADO' : null;
       }
       if (pedido.estado === 'EN_RUTA') return 'ENTREGADO';
       return null;
@@ -873,8 +874,8 @@ export const DomiciliosPage: React.FC = () => {
                         onClick={() => void gestionarComoRepartidor(pedido.id, 'tomar')}
                         className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
                       >
-                        <Bike className="h-4 w-4" aria-hidden="true" />
-                        Elegir pedido
+                        <Truck className="h-4 w-4" aria-hidden="true" />
+                        Aceptar y salir en ruta
                       </button>
                     </article>
                   ))}
@@ -921,7 +922,11 @@ export const DomiciliosPage: React.FC = () => {
                       !esVistaRepartidor &&
                       ['NUEVO', 'EN_PREPARACION', 'LISTO'].includes(p.estado);
                     const puedeFallarEste = canActualizar && p.estado === 'EN_RUTA';
-                    const esperandoRepartidor = siguiente === 'EN_RUTA' && !p.repartidorId;
+                    const esperandoRepartidor =
+                      !esVistaRepartidor &&
+                      p.tipoEntrega === 'DELIVERY' &&
+                      p.estado === 'LISTO' &&
+                      !p.repartidorId;
                     const itemsVisibles = p.detalles.slice(0, 3);
                     const itemsRestantes = Math.max(0, p.detalles.length - itemsVisibles.length);
                     const tieneSecundarias =
@@ -1093,7 +1098,7 @@ export const DomiciliosPage: React.FC = () => {
                         <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
                           {esperandoRepartidor && (
                             <p className="rounded-xl bg-slate-100 px-3 py-2 text-center text-xs font-semibold text-slate-600">
-                              Esperando que un motorista tome el pedido
+                              Esperando que un motorista acepte el pedido
                             </p>
                           )}
 
@@ -1432,7 +1437,7 @@ export const DomiciliosPage: React.FC = () => {
         ticket={ticketImprimir?.ticket ?? null}
         includeFactura={ticketImprimir?.documento === 'factura' || ticketImprimir?.documento === 'recepcion-facturada'}
         includeComanda={['recepcion', 'recepcion-facturada', 'cocina'].includes(ticketImprimir?.documento ?? '')}
-        includeComandaMostrador={ticketImprimir?.documento !== 'recepcion-facturada'}
+        includeComandaMostrador
         includeEntrega={['recepcion', 'recepcion-facturada', 'entrega'].includes(ticketImprimir?.documento ?? '')}
         reimpresionComanda={!ticketImprimir?.automatico}
         autoPrint={ticketImprimir?.automatico}

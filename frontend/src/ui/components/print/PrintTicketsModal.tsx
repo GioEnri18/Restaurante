@@ -168,7 +168,7 @@ function renderFacturaContenido(ticket: TicketImprimibleModel) {
 
 function renderComandaContenido(
   ticket: TicketImprimibleModel,
-  titulo: 'COMANDA COCINA' | 'COMANDA MOSTRADOR',
+  titulo: 'COMANDA COCINA' | 'COMANDA CAJA',
   esReimpresion: boolean,
 ) {
   if (!ticket.comanda) return null;
@@ -179,7 +179,7 @@ function renderComandaContenido(
         <p className="text-base font-black tracking-wide">{titulo}</p>
         <p className="mt-0.5 text-sm font-bold">{ticket.comanda.numeroComanda}</p>
         {esReimpresion && <p className="text-xs font-bold">REIMPRESIÓN</p>}
-        {titulo === 'COMANDA MOSTRADOR' && ticket.entrega?.modalidadPago === 'CONTRA_ENTREGA' && (
+        {titulo === 'COMANDA CAJA' && ticket.entrega?.modalidadPago === 'CONTRA_ENTREGA' && (
           <p className="mt-1 text-xs font-black">PENDIENTE DE PAGO</p>
         )}
         <p className="mt-1 text-sm font-bold uppercase">
@@ -341,9 +341,9 @@ function renderEntregaContenido(ticket: TicketImprimibleModel) {
 /**
  * Modal de vista previa e impresión térmica 80mm en un solo clic:
  * 1. Factura del cliente (o Ticket de entrega) (corte)
- * 2. Comanda de mostrador (corte)
- * 3. Comanda de cocina (corte)
- * 4. Ticket de entrega (cuando acompaña a factura en domicilio prepagado)
+ * 2. Comanda Caja (corte)
+ * 3. Comanda Cocina (corte)
+ * 4. Ticket de entrega (cuando acompaña a factura en domicilio)
  */
 export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   ticket,
@@ -438,8 +438,8 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
     if (mostrarComandaMostrador) {
       hojasOrdenadas.push({
         key: 'comanda-mostrador',
-        etiqueta: `${hojasOrdenadas.length + 1} · Comanda Mostrador`,
-        contenido: renderComandaContenido(ticket, 'COMANDA MOSTRADOR', false),
+        etiqueta: `${hojasOrdenadas.length + 1} · Comanda Caja`,
+        contenido: renderComandaContenido(ticket, 'COMANDA CAJA', false),
       });
     }
     if (mostrarComandaCocina) {

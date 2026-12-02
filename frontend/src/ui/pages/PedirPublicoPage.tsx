@@ -443,7 +443,7 @@ const MenuPublicoOrdenView: React.FC<{
   const [platilloPersonalizar, setPlatilloPersonalizar] = useState<PlatilloPublicoModel | null>(
     null,
   );
-  const [tipoEntrega, setTipoEntrega] = useState<TipoEntregaPedido>('LLEVAR');
+  const [tipoEntrega, setTipoEntrega] = useState<TipoEntregaPedido>('DELIVERY');
   const [zonaEntregaId, setZonaEntregaId] = useState<number | ''>('');
   const [nombre, setNombre] = useState('');
   const [telefono, setTelefono] = useState('');
@@ -478,6 +478,8 @@ const MenuPublicoOrdenView: React.FC<{
         }
         if (data.zonas.length > 0) {
           setZonaEntregaId((prev) => (prev === '' ? data.zonas[0].id : prev));
+        } else {
+          setTipoEntrega('LLEVAR');
         }
         setError(null);
       })
@@ -807,30 +809,6 @@ const MenuPublicoOrdenView: React.FC<{
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <button
               type="button"
-              onClick={() => setTipoEntrega('LLEVAR')}
-              className={`flex items-center gap-3.5 rounded-2xl border-2 p-4 text-left transition ${tipoEntrega === 'LLEVAR'
-                  ? 'border-brand-700 bg-brand-50/70'
-                  : 'border-slate-200 bg-white hover:bg-slate-50'
-                }`}
-            >
-              <div
-                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${tipoEntrega === 'LLEVAR'
-                    ? 'bg-brand-700 text-white'
-                    : 'bg-slate-100 text-slate-600'
-                  }`}
-              >
-                <Store className="h-6 w-6" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="text-sm font-black text-slate-900">Para llevar (Recoger en sucursal)</p>
-                <p className="text-xs text-slate-600">
-                  Sin costo de envío · Listo en ~20 min · Pagas al recoger
-                </p>
-              </div>
-            </button>
-
-            <button
-              type="button"
               disabled={Boolean(menu && menu.zonas.length === 0)}
               onClick={() => setTipoEntrega('DELIVERY')}
               className={`flex items-center gap-3.5 rounded-2xl border-2 p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${tipoEntrega === 'DELIVERY'
@@ -852,6 +830,30 @@ const MenuPublicoOrdenView: React.FC<{
                   {menu && menu.zonas.length === 0
                     ? 'Sin zonas de cobertura configuradas todavía'
                     : 'Entrega hasta tu puerta · Pago contra entrega'}
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTipoEntrega('LLEVAR')}
+              className={`flex items-center gap-3.5 rounded-2xl border-2 p-4 text-left transition ${tipoEntrega === 'LLEVAR'
+                  ? 'border-brand-700 bg-brand-50/70'
+                  : 'border-slate-200 bg-white hover:bg-slate-50'
+                }`}
+            >
+              <div
+                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${tipoEntrega === 'LLEVAR'
+                    ? 'bg-brand-700 text-white'
+                    : 'bg-slate-100 text-slate-600'
+                  }`}
+              >
+                <Store className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div>
+                <p className="text-sm font-black text-slate-900">Para llevar (Recoger en sucursal)</p>
+                <p className="text-xs text-slate-600">
+                  Sin costo de envío · Listo en ~20 min · Pagas al recoger
                 </p>
               </div>
             </button>

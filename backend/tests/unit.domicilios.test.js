@@ -161,6 +161,16 @@ describe('Pruebas unitarias del módulo Servicio a Domicilio (sin base de datos)
       assert.throws(() => validarPermisoTransicion(auditor, pedidoDeRepartidor5, EN_PREPARACION), ForbiddenError);
       assert.throws(() => validarPermisoTransicion(auditor, pedidoDeRepartidor5, CANCELADO), ForbiddenError);
     });
+
+    it('impide que CAJERO o ADMIN marquen EN_RUTA un pedido DELIVERY (solo el motorista)', () => {
+      const cajero = { id: 4, rolCodigo: 'CAJERO', permisos: ['domicilios:ver', 'domicilios:actualizar_estado'] };
+      const admin = { id: 1, rolCodigo: 'ADMIN', permisos: ['domicilios:ver', 'domicilios:actualizar_estado'] };
+      assert.throws(() => validarPermisoTransicion(cajero, pedidoDeRepartidor5, EN_RUTA), ForbiddenError);
+      assert.throws(() => validarPermisoTransicion(admin, pedidoDeRepartidor5, EN_RUTA), ForbiddenError);
+      // En otras transiciones (ej. LISTO o ENTREGADO) siguen autorizados
+      assert.doesNotThrow(() => validarPermisoTransicion(cajero, pedidoDeRepartidor5, LISTO));
+      assert.doesNotThrow(() => validarPermisoTransicion(admin, pedidoDeRepartidor5, ENTREGADO));
+    });
   });
 
   describe('Privacidad PII, redacción en logs y auditoría', () => {

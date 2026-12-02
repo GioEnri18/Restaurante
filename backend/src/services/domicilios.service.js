@@ -1055,13 +1055,75 @@ class DomiciliosService {
         throw new NotFoundError('Pedido a domicilio no encontrado');
       }
 
+      // Reintento idempotente si el mismo motorista ya lo aceptó y quedó EN_RUTA
+      if (
+        pedido.repartidorId === user.id
+        && pedido.estado === EstadoPedidoDomicilio.EN_RUTA
+      ) {
+        return { id: pedido.id, estado: pedido.estado };
+      }
+
       if (pedido.tipoEntrega !== 'DELIVERY' || pedido.estado !== EstadoPedidoDomicilio.LISTO ||
           (pedido.repartidorId && pedido.repartidorId !== user.id)) {
         throw new ConflictError('El pedido ya no está disponible');
       }
-      if (pedido.repartidorId === user.id) return { id: pedido.id };
 
-      await pedido.update({ repartidorId: user.id, asignadoEn: new Date() }, { transaction: tx });
+      const ahora = new Date();
+      const correlacionId = AuditService.crearCorrelacionId();
+
+      // Al aceptar el motorista, el pedido pasa automáticamente a EN_RUTA
+      await pedido.update(
+        {
+          repartidorId: user.id,
+          asignadoEn: pedido.asignadoEn ?? ahora,
+          estado: EstadoPedidoDomicilio.EN_RUTA,
+          despachadoEn: ahora,
+        },
+        { transaction: tx },
+      );
+
+      const comanda = await Comanda.findOne({
+        where: { pedidoDomicilioId: pedido.id, sucursalId: user.sucursalId },
+        transaction: tx,
+      });
+      if (comanda) {
+        await Comanda.update(
+          { estadoCocina: EstadoComanda.ENTREGADA },
+          { where: { id: comanda.id, sucursalId: user.sucursalId }, transaction: tx },
+        );
+      }
+
+      // Si es CONTRA_ENTREGA y aún no tiene factura pendiente, facturar sin exigir caja abierta
+      if (
+        pedido.modalidadPago === ModalidadPagoDomicilio.CONTRA_ENTREGA
+        && !pedido.ventaId
+      ) {
+        const emitida = await facturarPedido(
+          tx,
+          user,
+          pedido,
+          comanda,
+          {
+            metodoPago: Number(pedido.total) === 0 ? MetodoPago.SIN_COBRO : pedido.metodoPagoEsperado,
+            observaciones: `Factura pendiente de cobro · ${pedido.numeroPedido}`,
+          },
+          clientMeta,
+          { correlacionId, pendienteCobro: true },
+        );
+        await pedido.update({ ventaId: emitida.venta.id }, { transaction: tx });
+      }
+
+      await PedidoDomicilioHistorial.create(
+        {
+          pedidoDomicilioId: pedido.id,
+          sucursalId: user.sucursalId,
+          estadoAnterior: EstadoPedidoDomicilio.LISTO,
+          estadoNuevo: EstadoPedidoDomicilio.EN_RUTA,
+          usuarioId: user.id,
+          observacion: 'El motorista aceptó el pedido y salió en ruta',
+        },
+        { transaction: tx },
+      );
 
       await AuditService.registrarEvento(
         { user, clientMeta },
@@ -1069,22 +1131,24 @@ class DomiciliosService {
           accion: ACCIONES_AUDITORIA.PEDIDO_DOMICILIO_ASIGNADO,
           entidad: 'PedidoDomicilio',
           entidadId: pedido.id,
+          correlacionId,
           valorAnterior: {
             numeroPedido: pedido.numeroPedido,
             repartidorId: null,
+            estado: EstadoPedidoDomicilio.LISTO,
           },
           valorNuevo: {
             numeroPedido: pedido.numeroPedido,
             repartidorId: user.id,
-            estado: pedido.estado,
+            estado: EstadoPedidoDomicilio.EN_RUTA,
           },
-          motivo: 'El repartidor tomó el pedido disponible',
+          motivo: 'El motorista aceptó el pedido y salió automáticamente en ruta',
           impactoFinanciero: 0,
         },
         tx,
       );
 
-      return { id: pedido.id };
+      return { id: pedido.id, estado: EstadoPedidoDomicilio.EN_RUTA };
     });
   }
 

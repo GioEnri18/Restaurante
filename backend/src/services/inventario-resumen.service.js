@@ -14,11 +14,12 @@ function rangoBalance({ fechaDesde, fechaHasta }) {
   if (hasta < desde || hasta.diff(desde, 'days').days > 90) {
     throw new BadRequestError('Selecciona un rango válido de hasta 91 días.');
   }
-  return { desde, hasta };
+  const aUtcTimestamp = (dt) => dt.toUTC().toFormat('yyyy-MM-dd HH:mm:ss.SSS');
+  return { desde, hasta, aUtcTimestamp };
 }
 
 async function resumenIngrediente(sucursalId, ingredienteId, filtros) {
-  const { desde, hasta } = rangoBalance(filtros);
+  const { desde, hasta, aUtcTimestamp } = rangoBalance(filtros);
   // Los movimientos guardan los costos históricos. Las compras y mermas usan
   // sus importes registrados, sin recalcularlos con el costo promedio actual.
   const filas = await sequelize.query(`
@@ -105,7 +106,7 @@ async function resumenIngrediente(sucursalId, ingredienteId, filtros) {
     replacements: {
       sucursalId, ingredienteId, zona: env.DEFAULT_TIMEZONE,
       inicio: desde.toISODate(), fin: hasta.toISODate(),
-      desde: desde.toJSDate(), finExclusivo: hasta.plus({ days: 1 }).toJSDate(),
+      desde: aUtcTimestamp(desde), finExclusivo: aUtcTimestamp(hasta.plus({ days: 1 })),
     },
   });
   if (filas.length === 0) throw new NotFoundError('Ingrediente no encontrado');
@@ -144,7 +145,7 @@ async function resumenIngrediente(sucursalId, ingredienteId, filtros) {
 }
 
 async function balanceIngredientes(sucursalId, filtros) {
-  const { desde, hasta } = rangoBalance(filtros);
+  const { desde, hasta, aUtcTimestamp } = rangoBalance(filtros);
   const { page, limit, skip } = parsePagination(filtros.page, 15, 15);
   const [resultado] = await sequelize.query(`
     WITH filtrados AS (
@@ -207,7 +208,7 @@ async function balanceIngredientes(sucursalId, filtros) {
     type: QueryTypes.SELECT,
     replacements: {
       sucursalId, limit, skip, busqueda: filtros.search ? patronContiene(filtros.search) : '%',
-      desde: desde.toJSDate(), hasta: hasta.plus({ days: 1 }).toJSDate(),
+      desde: aUtcTimestamp(desde), hasta: aUtcTimestamp(hasta.plus({ days: 1 })),
       incluyeHoy: hasta.toISODate() === nowInTimezone().toISODate(),
     },
   });
