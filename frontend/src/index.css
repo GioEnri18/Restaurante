@@ -75,10 +75,12 @@
     letter-spacing: 0.01em !important;
     font-variant-numeric: tabular-nums !important;
     text-rendering: geometricPrecision;
-    break-inside: avoid;
-    page-break-inside: avoid;
-    break-after: page;
-    page-break-after: always;
+  }
+
+  /* Salto de página estrictamente ENTRE tickets: evita hojas en blanco extra al final */
+  .print-ticket-page + .print-ticket-page {
+    break-before: page !important;
+    page-break-before: always !important;
   }
 
   /* Negro puro sin tramado gris para máxima nitidez en cabezal térmico de 203 DPI */
@@ -142,11 +144,6 @@
     font-size: 16px !important;
     font-weight: 900 !important;
     line-height: 1.25 !important;
-  }
-
-  .print-ticket-page:last-child {
-    break-after: auto;
-    page-break-after: auto;
   }
 
   .no-print {
