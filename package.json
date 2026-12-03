@@ -14,6 +14,11 @@
     "backend:seed": "npm --prefix backend run db:seed",
     "frontend:install": "npm --prefix frontend install",
     "frontend:dev": "npm --prefix frontend run dev",
-    "frontend:build": "npm --prefix frontend run build"
+    "frontend:build": "npm --prefix frontend run build",
+    "calidad:tamano": "node scripts/ratchet-tamano.js",
+    "calidad:tamano:bajar": "node scripts/ratchet-tamano.js --bajar",
+    "calidad:tamano:test": "node --test scripts/tests/ratchet-tamano.test.js",
+    "calidad:migraciones": "node backend/scripts/verificar-migraciones.js",
+    "calidad:migraciones:test": "node --test scripts/tests/verificar-migraciones.test.js"
   }
 }

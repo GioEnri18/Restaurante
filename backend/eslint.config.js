@@ -22,4 +22,14 @@ module.exports = [
       'prefer-const': 'error',
     },
   },
+  // Guardarraíles de tamaño sobre código fuente (excluye migraciones y seed).
+  // Para cobrar una mejora tras refactorizar, reduce --max-warnings en backend/package.json.
+  {
+    files: ['src/**/*.js'],
+    ignores: ['src/database/migrations/**', 'src/database/seed*'],
+    rules: {
+      'max-lines': ['warn', { max: 400, skipBlankLines: true, skipComments: true }],
+      'max-lines-per-function': ['warn', { max: 80, skipBlankLines: true, skipComments: true }],
+    },
+  },
 ];

@@ -69,10 +69,10 @@ const TICKET_PERSONALIZADO = {
 test('ESC/POS imprime cambios de papas y bebidas en combo tabulados en Factura, Comanda y Entrega', () => {
   const facturaTexto = generarEscPosFactura(TICKET_PERSONALIZADO).toString('latin1');
   assert.match(facturaTexto, /1x Alitas a la barbacoa con papas/);
-  assert.match(facturaTexto, /   > Papas: Papotas \(\+Q 6\.00\)/);
-  assert.match(facturaTexto, /   > NOTA: Sin cebolla/);
-  assert.match(facturaTexto, /   > \[Combo\] 1x Horchata/);
-  assert.match(facturaTexto, /     - Bebida natural en combo \(ahorro Q 5\.00\)/);
+  assert.match(facturaTexto, /  \xaf Papas: Papotas \(\+Q 6\.00\)/);
+  assert.match(facturaTexto, /  \xaf NOTA: Sin cebolla/);
+  assert.match(facturaTexto, /  \xaf \[Combo\] 1x Horchata/);
+  assert.match(facturaTexto, /    \xaf Bebida natural en combo \(ahorro Q 5\.00\)/);
 
   const comandaTexto = generarEscPosComandaCocina(TICKET_PERSONALIZADO).toString('latin1');
   assert.match(comandaTexto, /\[1\] Alitas a la barbacoa con papas/);

@@ -1,0 +1,10 @@
+{
+  "20261201000001": [
+    "20261201000001_compras_por_piezas_y_caja.sql",
+    "20261201000001_ventas_caja_sesion_nullable.sql"
+  ],
+  "20261201000002": [
+    "20261201000002_confirmacion_seguimiento.sql",
+    "20261201000002_ventas_fecha_usuario_cobro.sql"
+  ]
+}

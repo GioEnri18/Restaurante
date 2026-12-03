@@ -9,7 +9,9 @@
   },
   "scripts": {
     "start": "node src/server.js",
+    "token": "node src/token-cli.js mostrar",
+    "token:rotar": "node src/token-cli.js rotar",
     "test": "node --test tests/*.test.js",
-    "check": "node --check src/escpos.js && node --check src/transports.js && node --check src/server.js"
+    "check": "node --check src/config.js && node --check src/token-cli.js && node --check src/queue.js && node --check src/escpos.js && node --check src/transports.js && node --check src/server.js"
   }
 }

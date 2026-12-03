@@ -1,6 +1,6 @@
 %% ============================================================================
 %% CONTEXTO DE LA ARQUITECTURA — SISTEMA POS RESTAURANTE (GUATEMALA)
-%% Actualizado: 2026-12-01
+%% Actualizado: 2026-12-02
 %% Repositorio destino: https://github.com/GioEnri18/Restaurante.git
 %% ============================================================================
 %%
@@ -50,6 +50,24 @@
 %%   * Filtros unificados en auditoriaFiltros.js (listar, resumen SQL, exportar CSV).
 %%   * Sanitización/redacción centralizada ([REDACTADO]) en AuditService.
 %%   * Aislamiento estricto de nómina (GESTION_NOMINA solo ADMIN).
+%%
+%% - Guardarraíles de calidad y agente local de impresión:
+%%   * print-agent/ (Node >=18 sin dependencias): escucha en 127.0.0.1:9180;
+%%     src/config.js (prioridad env > %APPDATA%\POS-Print-Agent\config.json, token 256 bits
+%%     auto-generado con npm run token / npm run token:rotar), src/queue.js (cola FIFO por destino
+%%     máx 20 -> 503 + rate limit 60 req/min -> 429), src/transports.js (solo IPv4 privada RFC1918
+%%     excluyendo loopback/link-local/multicast/broadcast/DNS + puerto 9100 por defecto),
+%%     src/server.js (Origin exacto sin regex, Host anti-rebinding, X-Agent-Token timingSafeEqual,
+%%     /health sin platform con {tokenRequerido, autenticado}, impresora Windows contra lista instalada).
+%%   * Frontend: printAgent.service.ts envía X-Agent-Token solo a loopback, mapea 401/403/429/503/red;
+%%     TokenAgenteSection + ConfigImpresorasPanel exponen token enmascarado y 4 estados;
+%%     frontend/vercel.json restringe connect-src a http://127.0.0.1:9180.
+%%   * Ratchet de tamaño: scripts/ratchet-tamano.js + scripts/tamano-baseline.json (222 archivos;
+%%     nuevos <= 400 líneas, --bajar solo reduce) y ESLint max-lines (400) / max-lines-per-function (80)
+%%     con --max-warnings=61 (backend) y --max-warnings=93 (frontend).
+%%   * Migraciones SQL: backend/scripts/verificar-migraciones.js + migraciones-base.json (47) +
+%%     migraciones-duplicadas-permitidas.json (20261201000001, 20261201000002) + git diff en PRs.
+%%   * CI (.github/workflows/ci.yml): jobs paralelos backend, frontend, print-agent, guardarrailes y e2e.
 %%
 %% 2. ARQUITECTURA DE CARPETAS
 %% - Backend (backend/src/): MVC + Servicio por 10 dominios + portal público (JS CommonJS)

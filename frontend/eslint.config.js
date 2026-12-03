@@ -27,4 +27,14 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'warn',
     },
   },
+  // Guardarraíles de tamaño sobre código fuente (excluye pruebas en src/test).
+  // Para cobrar una mejora tras refactorizar, reduce --max-warnings en frontend/package.json.
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/test/**'],
+    rules: {
+      'max-lines': ['warn', { max: 400, skipBlankLines: true, skipComments: true }],
+      'max-lines-per-function': ['warn', { max: 80, skipBlankLines: true, skipComments: true }],
+    },
+  },
 );

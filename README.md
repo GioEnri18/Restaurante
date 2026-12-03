@@ -261,6 +261,60 @@ Activado mediante `ENABLE_DELIVERY=true` (backend) y `VITE_ENABLE_DELIVERY=true`
 
 ---
 
+## Agente Local de Impresión (`print-agent`)
+
+El directorio `print-agent/` contiene un servicio local en Node.js puro (**sin dependencias de producción**) que escucha en `127.0.0.1:9180` para enviar tickets ESC/POS directamente a impresoras térmicas Windows (spooler RAW) o de red (TCP/IP, puerto `9100` por defecto) y abrir la gaveta de efectivo.
+
+- **Seguro por defecto:** exige coincidencia exacta de `Origin` (`PRINT_AGENT_ALLOWED_ORIGINS`, por defecto `https://pos-restaurante-gt.vercel.app`), validación anti DNS-rebinding de `Host` y token de 256 bits (`X-Agent-Token`) generado y persistido automáticamente en `%APPDATA%\POS-Print-Agent\config.json` (o `~/.config/pos-print-agent/config.json`).
+- **Comandos principales:**
+  ```bash
+  npm --prefix print-agent run token        # Muestra el token actual para pegarlo en el POS
+  npm --prefix print-agent run token:rotar  # Genera un token nuevo e invalida el anterior
+  npm --prefix print-agent run check        # Verificación sintáctica
+  npm --prefix print-agent test             # Suite de pruebas ESC/POS y seguridad
+  ```
+- **Emparejamiento en el POS:** en la vista previa de impresión abre **Impresoras**, pega el token en **Token del agente** y pulsa **Probar conexión** (muestra 4 estados: *Agente apagado*, *Origen no permitido*, *Token inválido* o *Conectado*). Si el agente no está activo, el POS mantiene la impresión por ventana del navegador.
+- **Limitación:** el token se almacena en el `localStorage` del navegador de la computadora de caja. Consulta [print-agent/README.md](print-agent/README.md) para variables de entorno, impresoras de red en puertos alternos y pasos de instalación en caja.
+
+---
+
+## Guardarraíles de calidad
+
+El repositorio cuenta con controles automáticos (locales y en el job `guardarrailes` de `.github/workflows/ci.yml`) que evitan que los archivos existentes sigan creciendo y protegen el historial de migraciones SQL:
+
+### 1. Tamaño de archivos y funciones (`ratchet`)
+- **Ejecución local:**
+  ```bash
+  npm run calidad:tamano            # Verifica los 222 archivos fuente contra scripts/tamano-baseline.json
+  npm run calidad:tamano:test       # Pruebas automatizadas del script de tamaño
+  npm --prefix backend run lint     # ESLint con techo --max-warnings=61 (archivo 400, función 80)
+  npm --prefix frontend run lint    # ESLint con techo --max-warnings=93 (archivo 400, función 80)
+  ```
+- **Reglas:**
+  - Ningún archivo registrado en `scripts/tamano-baseline.json` puede superar su conteo guardado.
+  - Todo archivo fuente **nuevo** (`backend/src/**/*.js` sin `migrations/` ni `seed*`, `frontend/src/**/*.{ts,tsx}` sin `src/test/`, `print-agent/src/**/*.js`) falla si supera **400 líneas**.
+  - ESLint aplica `max-lines` (400) y `max-lines-per-function` (80) ignorando líneas en blanco y comentarios sobre código fuente, con un techo fijo de `--max-warnings` que solo puede bajar.
+- **Cómo cobrar una mejora tras refactorizar:**
+  1. Para fijar una reducción de líneas en el ratchet (nunca permite subir límites):
+     ```bash
+     npm run calidad:tamano:bajar
+     ```
+  2. Para bajar el techo de advertencias de ESLint: revisa el nuevo conteo con `npm --prefix backend run lint` / `npm --prefix frontend run lint` y reduce `--max-warnings=<nuevo_valor>` en `backend/package.json` o `frontend/package.json`.
+- **¿Qué hacer si una funcionalidad parece requerir un archivo grande?** Divide la responsabilidad en módulos pequeños y cohesivos (helpers de dominio, adaptadores, subcomponentes UI o servicios auxiliares ≤ 400 líneas y funciones ≤ 80 líneas) en lugar de hacer crecer archivos existentes o subir la línea base.
+
+### 2. Regla de migraciones SQL
+- **Ejecución local:**
+  ```bash
+  npm run calidad:migraciones       # Verifica nombres, duplicados, orden creciente y git diff (si hay baseRef)
+  npm run calidad:migraciones:test  # Pruebas automatizadas del verificador
+  ```
+- **Reglas innegociables:**
+  - Toda migración nueva en `backend/src/database/migrations/` debe cumplir `^\d{14}_[a-z0-9_]+\.sql$` con marca de tiempo **única** y **estrictamente mayor** a la máxima registrada en `backend/scripts/migraciones-base.json` (`20261202000001`), para garantizar el mismo orden de ejecución en entornos nuevos y producción.
+  - **Nunca edites, renombres ni borres** una migración ya aplicada (`migrate.js` registra por nombre completo de archivo). En Pull Requests, el job `guardarrailes` (con `fetch-depth: 0`) ejecuta `git diff --name-status` y falla si cualquier migración existente aparece modificada, renombrada o eliminada.
+  - Los dos prefijos repetidos históricos ya aplicados en entornos reales (`20261201000001` y `20261201000002`) quedan permitidos únicamente en la lista cerrada `backend/scripts/migraciones-duplicadas-permitidas.json`; cualquier prefijo duplicado nuevo es rechazado.
+
+---
+
 ## Pruebas, Calidad y Postman
 
 ```bash

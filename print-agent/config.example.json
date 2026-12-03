@@ -1,0 +1,11 @@
+{
+  "port": 9180,
+  "token": "REEMPLAZAR_CON_NPM_RUN_TOKEN",
+  "origenesPermitidos": [
+    "https://pos-restaurante-gt.vercel.app"
+  ],
+  "puertosRedPermitidos": [
+    9100
+  ],
+  "destinosRedPermitidos": []
+}

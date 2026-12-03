@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Printer, RefreshCw, Wifi, WifiOff } from 'lucide-react';
+import { CheckCircle2, Printer } from 'lucide-react';
 import {
   ConfigImpresorasLocal,
   DestinoImpresoraConfig,
+  EstadoConexionAgente,
   ImpresoraWindowsInfo,
   printAgentService,
 } from '../../../services/printAgent.service';
-import { Alert } from '../common/Alert';
+import { TokenAgenteSection } from './TokenAgenteSection';
 
 interface ConfigImpresorasPanelProps {
   agenteConectado: boolean;
+  estadoConexion?: EstadoConexionAgente;
   cargandoAgente: boolean;
   impresorasWindows: ImpresoraWindowsInfo[];
   config: ConfigImpresorasLocal;
@@ -204,47 +206,25 @@ const SelectorDestino: React.FC<SelectorDestinoProps> = ({
 
 export const ConfigImpresorasPanel: React.FC<ConfigImpresorasPanelProps> = ({
   agenteConectado,
+  estadoConexion,
   cargandoAgente,
   impresorasWindows,
   config,
   onChangeConfig,
   onRecargarAgente,
 }) => {
+  const estadoEfectivo: EstadoConexionAgente =
+    estadoConexion ?? (agenteConectado ? 'conectado' : 'apagado');
+
   return (
     <div className="border-b border-slate-200 bg-slate-50 px-5 py-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          {agenteConectado ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">
-              <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
-              Agente local conectado (se guarda automáticamente al elegir)
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
-              <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-              Agente local no detectado en esta PC
-            </span>
-          )}
-        </div>
-        <button
-          type="button"
-          disabled={cargandoAgente}
-          onClick={onRecargarAgente}
-          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${cargandoAgente ? 'animate-spin' : ''}`} aria-hidden="true" />
-          Detectar impresoras
-        </button>
-      </div>
-
-      {!agenteConectado && (
-        <div className="mb-3">
-          <Alert
-            type="warning"
-            message="Para imprimir directo a cada impresora sin abrir la ventana del navegador, ejecuta print-agent/iniciar-impresoras.bat (o instalar-inicio-windows.bat) en la PC de caja y pulsa «Detectar impresoras»."
-          />
-        </div>
-      )}
+      <TokenAgenteSection
+        estadoConexion={estadoEfectivo}
+        cargandoAgente={cargandoAgente}
+        token={config.token}
+        onChangeToken={(token) => onChangeConfig({ ...config, token })}
+        onProbarConexion={onRecargarAgente}
+      />
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <SelectorDestino

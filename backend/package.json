@@ -12,7 +12,7 @@
     "start": "node src/server.js",
     "check": "node src/database/checkSyntax.js",
     "typecheck": "node src/database/checkSyntax.js",
-    "lint": "eslint src tests",
+    "lint": "eslint src tests --max-warnings=61",
     "format": "prettier --write \"src/**/*.js\" \"tests/**/*.js\"",
     "db:migrate": "node src/database/migrate.js",
     "db:seed": "node src/database/seed.js",

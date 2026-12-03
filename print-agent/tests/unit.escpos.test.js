@@ -117,15 +117,22 @@ describe('print-agent ESC/POS y seguridad local', () => {
     assert.equal(contarOcurrencias(conGaveta, CMD.FEED_AND_PARTIAL_CUT), 1);
   });
 
-  it('Solo acepta IPs privadas de red local y orígenes autorizados', () => {
+  it('Solo acepta IPs privadas RFC1918 (excluye loopback/link-local/multicast/broadcast) y orígenes exactos', () => {
     assert.equal(esIpPrivadaValida('192.168.1.50'), true);
     assert.equal(esIpPrivadaValida('10.0.0.15'), true);
     assert.equal(esIpPrivadaValida('172.16.5.20'), true);
     assert.equal(esIpPrivadaValida('8.8.8.8'), false);
+    assert.equal(esIpPrivadaValida('127.0.0.1'), false);
+    assert.equal(esIpPrivadaValida('0.0.0.0'), false);
+    assert.equal(esIpPrivadaValida('169.254.169.254'), false);
+    assert.equal(esIpPrivadaValida('224.0.0.1'), false);
+    assert.equal(esIpPrivadaValida('255.255.255.255'), false);
+    assert.equal(esIpPrivadaValida('192.168.1.255'), false);
     assert.equal(esIpPrivadaValida('google.com'), false);
 
     assert.equal(esOrigenPermitido('https://pos-restaurante-gt.vercel.app'), true);
-    assert.equal(esOrigenPermitido('http://localhost:5173'), true);
+    assert.equal(esOrigenPermitido('http://localhost:5173'), false);
+    assert.equal(esOrigenPermitido('https://pos-restaurante-gt-evil.vercel.app'), false);
     assert.equal(esOrigenPermitido('https://sitio-malicioso.example'), false);
   });
 });

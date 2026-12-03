@@ -62,7 +62,11 @@ const TICKET_MOCK: TicketImprimibleModel = {
 describe('PrintTicketsModal (1 clic -> 2 Facturas -> Comanda Cocina de último)', () => {
   beforeEach(() => {
     window.localStorage.clear();
-    vi.spyOn(printAgentService, 'verificarEstado').mockResolvedValue(false);
+    vi.spyOn(printAgentService, 'diagnosticarConexion').mockResolvedValue({
+      estado: 'apagado',
+      mensaje: 'El agente no responde',
+      tokenRequerido: true,
+    });
     vi.spyOn(printAgentService, 'listarImpresoras').mockResolvedValue([]);
   });
 
@@ -255,8 +259,13 @@ describe('PrintTicketsModal (1 clic -> 2 Facturas -> Comanda Cocina de último)'
       caja: { tipo: 'windows', nombre: 'Caja' },
       cocina: { tipo: 'windows', nombre: 'Cocina' },
       abrirGavetaSoloEfectivo: true,
+      token: 'a'.repeat(64),
     });
-    vi.spyOn(printAgentService, 'verificarEstado').mockResolvedValue(true);
+    vi.spyOn(printAgentService, 'diagnosticarConexion').mockResolvedValue({
+      estado: 'conectado',
+      mensaje: 'Agente local conectado y autenticado',
+      tokenRequerido: true,
+    });
     const imprimir = vi.spyOn(printAgentService, 'imprimirTicket')
       .mockRejectedValueOnce(new Error('Impresora fuera de línea'))
       .mockResolvedValue(undefined);
@@ -319,9 +328,14 @@ describe('PrintTicketsModal (1 clic -> 2 Facturas -> Comanda Cocina de último)'
       caja: { tipo: 'windows', nombre: 'POS-80 Caja USB' },
       cocina: null,
       abrirGavetaSoloEfectivo: true,
+      token: 'a'.repeat(64),
     });
 
-    vi.spyOn(printAgentService, 'verificarEstado').mockResolvedValue(true);
+    vi.spyOn(printAgentService, 'diagnosticarConexion').mockResolvedValue({
+      estado: 'conectado',
+      mensaje: 'Agente local conectado y autenticado',
+      tokenRequerido: true,
+    });
     vi.spyOn(printAgentService, 'listarImpresoras').mockResolvedValue([
       { nombre: 'POS-80 Caja USB', puerto: 'USB001', predeterminada: true, enRed: false },
     ]);

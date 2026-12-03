@@ -7,6 +7,7 @@ import {
   ConfigImpresorasLocal,
   describirDestinoImpresora,
   DestinoImpresoraConfig,
+  EstadoConexionAgente,
   guardarConfigImpresoras,
   ImpresoraWindowsInfo,
   leerConfigImpresoras,
@@ -414,24 +415,22 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   const [configImpresoras, setConfigImpresoras] = useState<ConfigImpresorasLocal>(() =>
     leerConfigImpresoras(),
   );
-  const [agenteConectado, setAgenteConectado] = useState(false);
+  const [estadoConexion, setEstadoConexion] = useState<EstadoConexionAgente>('apagado');
   const [cargandoAgente, setCargandoAgente] = useState(false);
   const [impresorasWindows, setImpresorasWindows] = useState<ImpresoraWindowsInfo[]>([]);
   const [mostrarConfigImpresoras, setMostrarConfigImpresoras] = useState(false);
+  const agenteConectado = estadoConexion === 'conectado';
 
   onCloseRef.current = onClose;
 
   const detectarAgente = useCallback(async () => {
     setCargandoAgente(true);
     try {
-      const activo = await printAgentService.verificarEstado();
-      setAgenteConectado(activo);
-      if (activo) {
-        const lista = await printAgentService.listarImpresoras().catch(() => []);
-        setImpresorasWindows(lista);
-      } else {
-        setImpresorasWindows([]);
-      }
+      const diag = await printAgentService.diagnosticarConexion();
+      setEstadoConexion(diag.estado);
+      setImpresorasWindows(
+        diag.estado === 'conectado' ? await printAgentService.listarImpresoras().catch(() => []) : [],
+      );
     } finally {
       setCargandoAgente(false);
     }
@@ -748,6 +747,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
           {mostrarConfigImpresoras && (
             <ConfigImpresorasPanel
               agenteConectado={agenteConectado}
+              estadoConexion={estadoConexion}
               cargandoAgente={cargandoAgente}
               impresorasWindows={impresorasWindows}
               config={configImpresoras}

@@ -134,6 +134,50 @@ jobs:
           npm test
           npm run build
 
+  print-agent:
+    name: Print Agent (Node.js ESC/POS local)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verificar sintaxis y ejecutar pruebas del agente
+        working-directory: print-agent
+        run: |
+          npm run check
+          npm test
+
+  guardarrailes:
+    name: Guardarraíles de calidad (tamaño y migraciones)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repositorio con historial completo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verificar guardarraíl de tamaño de archivos y sus pruebas
+        run: |
+          npm run calidad:tamano
+          npm run calidad:tamano:test
+
+      - name: Verificar integridad de migraciones SQL y sus pruebas
+        run: |
+          npm run calidad:migraciones
+          npm run calidad:migraciones:test
+
   e2e:
     name: Smoke E2E (Playwright Chromium)
     runs-on: ubuntu-latest
