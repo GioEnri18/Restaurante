@@ -1227,7 +1227,7 @@ export const DomiciliosPage: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => imprimirPedido(p, 'recepcion-facturada', true, undefined, true)}
-                                    aria-label={`Imprimir facturas y comanda ${p.numeroPedido}`}
+                                    aria-label={`Imprimir ${p.venta?.factura?.id ? 'facturas y comanda' : 'comanda'} ${p.numeroPedido}`}
                                     className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
                                   >
                                     <Printer className="h-3.5 w-3.5" aria-hidden="true" />

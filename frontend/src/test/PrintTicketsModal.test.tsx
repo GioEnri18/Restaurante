@@ -253,6 +253,27 @@ describe('PrintTicketsModal (1 clic -> 2 Facturas -> Comanda Cocina de último)'
     expect(capturasEnPrint[0]).toEqual(['factura-cliente']);
   });
 
+  it('imprime solo la comanda cuando el número disponible pertenece a un pedido para llevar', async () => {
+    const imprimir = vi.spyOn(window, 'print').mockImplementation(() => {});
+    render(
+      <PrintTicketsModal
+        ticket={{
+          ...TICKET_MOCK,
+          factura: { ...TICKET_MOCK.factura, id: 0, numeroCompleto: 'LLV-000042' },
+          comanda: { ...TICKET_MOCK.comanda!, tipoServicio: 'LLEVAR' },
+        }}
+        includeFactura
+        includeComanda
+        onClose={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Imprimir ahora' }));
+    const hojas = document.querySelectorAll('.print-only-root .print-ticket-page');
+    expect(imprimir).toHaveBeenCalledOnce();
+    expect(Array.from(hojas, (hoja) => hoja.getAttribute('data-ticket-tipo'))).toEqual(['comanda-cocina']);
+    expect(hojas[0]).toHaveTextContent('Ref: LLV-000042');
+  });
+
   it('envía la primera comanda automáticamente solo a Cocina y permite reintentar si falla', async () => {
     const user = userEvent.setup();
     guardarConfigImpresoras({
@@ -322,11 +343,16 @@ describe('PrintTicketsModal (1 clic -> 2 Facturas -> Comanda Cocina de último)'
     expect(document.body.querySelector('.print-only-root')?.textContent).toContain('REIMPRESIÓN');
   });
 
-  it('con agente local y 1 impresora garantiza orden: primero 2 Facturas (CAJA) y de último Comanda Cocina (COCINA)', async () => {
+  it.each([
+    { nombre: 'una impresora', cocina: null, soportaPaquete: true },
+    { nombre: 'una impresora con agente anterior', cocina: null, soportaPaquete: undefined },
+    { nombre: 'impresoras separadas', cocina: { tipo: 'windows' as const, nombre: 'Cocina' }, soportaPaquete: true },
+  ])('envía facturas y comanda por el destino correcto con $nombre', async ({ cocina, soportaPaquete }) => {
     const user = userEvent.setup();
+    const usaPaquete = soportaPaquete && !cocina;
     guardarConfigImpresoras({
       caja: { tipo: 'windows', nombre: 'POS-80 Caja USB' },
-      cocina: null,
+      cocina,
       abrirGavetaSoloEfectivo: true,
       token: 'a'.repeat(64),
     });
@@ -335,6 +361,7 @@ describe('PrintTicketsModal (1 clic -> 2 Facturas -> Comanda Cocina de último)'
       estado: 'conectado',
       mensaje: 'Agente local conectado y autenticado',
       tokenRequerido: true,
+      soportaPaquete,
     });
     vi.spyOn(printAgentService, 'listarImpresoras').mockResolvedValue([
       { nombre: 'POS-80 Caja USB', puerto: 'USB001', predeterminada: true, enRed: false },
@@ -357,29 +384,21 @@ describe('PrintTicketsModal (1 clic -> 2 Facturas -> Comanda Cocina de último)'
 
     await user.click(screen.getByRole('button', { name: 'Imprimir todo (3 tickets)' }));
 
-    expect(spyImprimir).toHaveBeenCalledTimes(2);
-    expect(spyImprimir).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        destino: 'CAJA',
-        target: { tipo: 'windows', nombre: 'POS-80 Caja USB' },
-        opciones: expect.objectContaining({
-          copias: 2,
-          abrirGaveta: true,
-        }),
-      }),
-    );
-    expect(spyImprimir).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        destino: 'COCINA',
-        target: { tipo: 'windows', nombre: 'POS-80 Caja USB' },
-        opciones: expect.objectContaining({
-          esReimpresion: false,
-          abrirGaveta: false,
-        }),
-      }),
-    );
+    await waitFor(() => expect(spyImprimir).toHaveBeenCalledTimes(usaPaquete ? 1 : 2));
+    expect(spyImprimir).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      destino: usaPaquete ? 'PAQUETE' : 'CAJA',
+      target: { tipo: 'windows', nombre: 'POS-80 Caja USB' },
+      ticket: TICKET_MOCK,
+      opciones: expect.objectContaining(usaPaquete
+        ? { copias: 2, abrirGaveta: true, incluirFactura: true, incluirComandaCocina: true, incluirEntrega: false }
+        : { copias: 2, abrirGaveta: true }),
+    }));
+    if (!usaPaquete) {
+      expect(spyImprimir).toHaveBeenNthCalledWith(2, expect.objectContaining({
+        destino: 'COCINA', target: cocina ?? { tipo: 'windows', nombre: 'POS-80 Caja USB' }, ticket: TICKET_MOCK,
+        opciones: { esReimpresion: false, abrirGaveta: false },
+      }));
+    }
     expect(spyWindowPrint).not.toHaveBeenCalled();
   });
 

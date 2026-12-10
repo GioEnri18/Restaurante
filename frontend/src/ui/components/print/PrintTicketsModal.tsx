@@ -411,11 +411,11 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
   const [impreso, setImpreso] = useState(false);
   const [errorImpresion, setErrorImpresion] = useState<string | null>(null);
 
-  // Estado del agente local de impresoras (guardado automático en localStorage)
   const [configImpresoras, setConfigImpresoras] = useState<ConfigImpresorasLocal>(() =>
     leerConfigImpresoras(),
   );
   const [estadoConexion, setEstadoConexion] = useState<EstadoConexionAgente>('apagado');
+  const [soportaPaquete, setSoportaPaquete] = useState(false);
   const [cargandoAgente, setCargandoAgente] = useState(false);
   const [impresorasWindows, setImpresorasWindows] = useState<ImpresoraWindowsInfo[]>([]);
   const [mostrarConfigImpresoras, setMostrarConfigImpresoras] = useState(false);
@@ -428,6 +428,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
     try {
       const diag = await printAgentService.diagnosticarConexion();
       setEstadoConexion(diag.estado);
+      setSoportaPaquete(diag.soportaPaquete === true);
       setImpresorasWindows(
         diag.estado === 'conectado' ? await printAgentService.listarImpresoras().catch(() => []) : [],
       );
@@ -453,15 +454,15 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
     guardarConfigImpresoras(next);
   };
 
+  const mostrarFactura = includeFactura && Boolean(ticket?.factura.id && ticket.factura.numeroCompleto);
   const mostrarComandaCocina = Boolean(ticket?.comanda && includeComanda);
-  const mostrarEntrega = Boolean(ticket?.entrega && includeEntrega && !includeFactura);
-  const copiasFacturaEfectivas: 1 | 2 = includeFactura ? (copiasFactura ?? 2) : 1;
-  const soloComandaCocina = mostrarComandaCocina && !includeFactura && !mostrarEntrega;
-  const esReimpresionComanda = reimpresionComanda ?? soloComandaCocina;
+  const mostrarEntrega = Boolean(ticket?.entrega && includeEntrega && !mostrarFactura);
+  const copiasFacturaEfectivas = mostrarFactura ? (copiasFactura ?? 2) : 1;
+  const esReimpresionComanda = reimpresionComanda ?? (mostrarComandaCocina && !mostrarFactura && !mostrarEntrega);
 
   const hojasOrdenadas: TicketHoja[] = [];
   if (ticket) {
-    if (includeFactura) {
+    if (mostrarFactura) {
       hojasOrdenadas.push({
         key: 'factura-cliente',
         etiqueta: copiasFacturaEfectivas > 1 ? '1 · Factura (Cliente)' : '1 · Factura',
@@ -503,7 +504,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
       setImprimiendo(true);
       try {
         const debeAbrirGaveta =
-          includeFactura &&
+          mostrarFactura &&
           !ticket.venta.pendienteCobro &&
           (!configImpresoras.abrirGavetaSoloEfectivo || ticket.venta.metodoPago === 'EFECTIVO');
 
@@ -513,29 +514,27 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
             ? targetCocina
             : destinoCaja;
 
-        // Orden estricto: primero las 2 facturas (o entrega) y de último solo Comanda Cocina.
-        if (includeFactura) {
+        const imprimirEnPaquete = soportaPaquete && mostrarComandaCocina && (mostrarFactura || mostrarEntrega)
+          && sonDestinosIguales(destinoCaja, destinoCocina);
+        if (imprimirEnPaquete || mostrarFactura || mostrarEntrega) {
           await printAgentService.imprimirTicket({
-            destino: 'CAJA',
+            destino: imprimirEnPaquete ? 'PAQUETE' : mostrarFactura ? 'CAJA' : 'ENTREGA',
             target: destinoCaja,
             ticket,
             opciones: {
               copias: copiasFacturaEfectivas,
               abrirGaveta: debeAbrirGaveta,
-            },
-          });
-        } else if (mostrarEntrega) {
-          await printAgentService.imprimirTicket({
-            destino: 'ENTREGA',
-            target: destinoCaja,
-            ticket,
-            opciones: {
-              abrirGaveta: false,
+              ...(imprimirEnPaquete ? {
+                incluirFactura: mostrarFactura,
+                incluirEntrega: mostrarEntrega,
+                incluirComandaCocina: true,
+                esReimpresion: esReimpresionComanda,
+              } : {}),
             },
           });
         }
 
-        if (mostrarComandaCocina) {
+        if (mostrarComandaCocina && !imprimirEnPaquete) {
           await printAgentService.imprimirTicket({
             destino: 'COCINA',
             target: destinoCocina,
@@ -566,8 +565,9 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
     ticket,
     hojasOrdenadas.length,
     agenteConectado,
+    soportaPaquete,
     configImpresoras,
-    includeFactura,
+    mostrarFactura,
     copiasFacturaEfectivas,
     esReimpresionComanda,
     mostrarComandaCocina,
@@ -675,7 +675,7 @@ export const PrintTicketsModal: React.FC<PrintTicketsModalProps> = ({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 id={titleId} className="text-lg font-bold text-slate-900">
-                  {includeFactura
+                  {mostrarFactura
                     ? mostrarComandaCocina
                       ? 'Factura y comanda de cocina'
                       : `${autoPrint ? 'Factura' : 'Reimpresión de factura'} ${ticket.factura.numeroCompleto}`

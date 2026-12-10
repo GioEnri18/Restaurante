@@ -363,12 +363,12 @@ function crearServidor({ transports = defaultTransports, config = null } = {}) {
       if (!origin && !autenticado) {
         return responderJson(res, 401, { ok: false, message: 'No autorizado.' });
       }
-
       if (req.method === 'GET' && urlPath === '/health') {
         return responderJson(res, 200, {
           ok: true,
           service: SERVICE_NAME,
           version: SERVICE_VERSION,
+          soportaPaquete: true,
           tokenRequerido: cfg.tokenRequerido,
           autenticado,
         });

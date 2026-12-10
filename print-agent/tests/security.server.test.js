@@ -270,6 +270,7 @@ describe('print-agent seguridad, autenticación, destinos y colas', () => {
       ok: true,
       service: 'pos-restaurante-print-agent',
       version: '1.0.0',
+      soportaPaquete: true,
       tokenRequerido: true,
       autenticado: false,
     });
@@ -484,6 +485,7 @@ describe('print-agent seguridad, autenticación, destinos y colas', () => {
   it('serializa trabajos al mismo destino sin solapamiento y responde 503 si la cola se llena', async () => {
     let enCurso = 0;
     let maxConcurrentes = 0;
+    const paquetes = [];
     let soltarPrimero;
     const primeroBloqueado = new Promise((resolve) => {
       soltarPrimero = resolve;
@@ -494,9 +496,10 @@ describe('print-agent seguridad, autenticación, destinos y colas', () => {
         limites: { maxColaPorDestino: 2 },
       },
       transportsOverrides: {
-        despacharBuffer: async () => {
+        despacharBuffer: async (_destino, buffer) => {
           enCurso += 1;
           maxConcurrentes = Math.max(maxConcurrentes, enCurso);
+          paquetes.push(buffer.toString('latin1'));
           await primeroBloqueado;
           enCurso -= 1;
         },
@@ -505,12 +508,18 @@ describe('print-agent seguridad, autenticación, destinos y colas', () => {
 
     const headersAuth = { Origin: ORIGEN_PROD, 'X-Agent-Token': TOKEN_PRUEBA };
     const payload = {
-      destino: 'PRUEBA',
+      destino: 'PAQUETE',
       target: { tipo: 'windows', nombre: 'POS-80 Caja' },
+      ticket: TICKET_MINIMO,
     };
+    const segundo = { ...payload, ticket: {
+      ...TICKET_MINIMO,
+      factura: { ...TICKET_MINIMO.factura, numeroCompleto: 'A-000101' },
+      comanda: { ...TICKET_MINIMO.comanda, numeroComanda: 'CMD-00101' },
+    } };
 
     const p1 = peticionHttp({ port, method: 'POST', pathName: '/print', headers: headersAuth, body: payload });
-    const p2 = peticionHttp({ port, method: 'POST', pathName: '/print', headers: headersAuth, body: payload });
+    const p2 = peticionHttp({ port, method: 'POST', pathName: '/print', headers: headersAuth, body: segundo });
     // Esperar brevemente a que p1 y p2 ocupen la cola de tamaño 2
     await new Promise((r) => setTimeout(r, 30));
     const p3 = await peticionHttp({ port, method: 'POST', pathName: '/print', headers: headersAuth, body: payload });
@@ -522,6 +531,14 @@ describe('print-agent seguridad, autenticación, destinos y colas', () => {
     assert.equal(r1.status, 200);
     assert.equal(r2.status, 200);
     assert.equal(maxConcurrentes, 1);
+    assert.equal(paquetes.length, 2);
+    for (const [indice, numero] of ['100', '101'].entries()) {
+      const bytes = paquetes.find((paquete) => paquete.includes(`FACTURA A-000${numero}`));
+      assert.ok(bytes);
+      assert.equal((bytes.match(new RegExp(`FACTURA A-000${numero}`, 'g')) ?? []).length, 2);
+      assert.ok(bytes.indexOf(`CMD-00${numero}`) > bytes.lastIndexOf(`FACTURA A-000${numero}`));
+      assert.doesNotMatch(bytes, new RegExp(indice === 0 ? 'A-000101|CMD-00101' : 'A-000100|CMD-00100'));
+    }
   });
 
   it('aplica límite de tasa (429) y nunca expone trazas ni el token en errores internos', async () => {

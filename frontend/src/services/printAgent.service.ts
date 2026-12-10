@@ -6,11 +6,9 @@ export interface ImpresoraWindowsInfo {
   predeterminada: boolean;
   enRed: boolean;
 }
-
 export type DestinoImpresoraConfig =
   | { tipo: 'windows'; nombre: string }
   | { tipo: 'tcp'; host: string; port: number };
-
 export interface ConfigImpresorasLocal {
   caja: DestinoImpresoraConfig | null;
   cocina: DestinoImpresoraConfig | null;
@@ -19,7 +17,6 @@ export interface ConfigImpresorasLocal {
   /** Token de emparejamiento (256 bits) obtenido con `npm run token` en print-agent */
   token: string;
 }
-
 export type EstadoConexionAgente =
   | 'apagado'
   | 'origen_no_permitido'
@@ -30,6 +27,7 @@ export interface DiagnosticoAgente {
   estado: EstadoConexionAgente;
   mensaje: string;
   tokenRequerido: boolean;
+  soportaPaquete?: boolean;
 }
 
 const STORAGE_KEY = 'pos_gt_impresoras_v1';
@@ -273,6 +271,7 @@ export const printAgentService = {
       ok?: boolean;
       tokenRequerido?: boolean;
       autenticado?: boolean;
+      soportaPaquete?: boolean;
     };
     if (!data.ok) {
       return {
@@ -295,6 +294,7 @@ export const printAgentService = {
       estado: 'conectado',
       mensaje: 'Agente local conectado y autenticado',
       tokenRequerido,
+      soportaPaquete: data.soportaPaquete === true,
     };
   },
 
