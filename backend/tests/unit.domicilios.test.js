@@ -215,6 +215,24 @@ describe('Pruebas unitarias del módulo Servicio a Domicilio (sin base de datos)
       );
     });
 
+    it('redacta los tokens en las rutas de consulta y confirmación de seguimiento', () => {
+      const token = '0123456789abcdef01234567';
+      assert.equal(
+        sanitizarUrlParaLog(`/api/v1/public/pedidos/${token}`),
+        '/api/v1/public/pedidos/[OCULTO]',
+      );
+      assert.equal(
+        sanitizarUrlParaLog(`/otro/api/Public/Pedidos/%30${token}/recibido?telefonoReferencia=55123456&page=2`),
+        '/otro/api/Public/Pedidos/[OCULTO]/recibido?telefonoReferencia=[OCULTO]&page=2',
+      );
+      assert.equal(
+        sanitizarUrlParaLog(`/pedir/seguimiento/${token}?trackingToken=${token}`),
+        '/pedir/seguimiento/[OCULTO]?trackingToken=[OCULTO]',
+      );
+      assert.equal(sanitizarUrlParaLog('/api/v1/public/pedidos?tipo=LLEVAR'), '/api/v1/public/pedidos?tipo=LLEVAR');
+      assert.equal(sanitizarUrlParaLog('/api/v1/domicilios/pedidos/42'), '/api/v1/domicilios/pedidos/42');
+    });
+
     it('escala severidad de PEDIDO_DOMICILIO_LIQUIDADO según AUDIT_DIFERENCIA_CAJA_ALTA_Q', () => {
       const umbrales = { impactoAltoQ: 500, diferenciaCajaAltaQ: 50, repeticionUmbral: 3 };
       assert.equal(

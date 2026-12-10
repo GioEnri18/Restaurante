@@ -2,6 +2,7 @@ const crypto = require('node:crypto');
 const pino = require('pino');
 const pinoHttp = require('pino-http');
 const { env } = require('../config/env');
+const { sanitizarUrlParaLog } = require('./utils/sanitizarUrlParaLog');
 
 /**
  * Logger estructurado (JSON, una línea por evento) para producción y para recolectores de logs.
@@ -20,6 +21,7 @@ const logger = pino({
       '*.password',
       '*.passwordHash',
       '*.token',
+      '*.trackingToken',
       // Privacidad de servicio a domicilio: nunca registrar teléfono ni dirección en claro en logs
       '*.telefono',
       '*.clienteTelefono',
@@ -39,12 +41,6 @@ const logger = pino({
 });
 
 const REQUEST_ID_VALIDO = /^[A-Za-z0-9._-]{8,64}$/;
-
-/** Oculta parámetros sensibles (como ?telefono=...) antes de escribir la URL en los logs HTTP */
-function sanitizarUrlParaLog(url) {
-  if (typeof url !== 'string' || !url.includes('?')) return url;
-  return url.replace(/([?&](?:telefono|direccion|clienteTelefono)=)[^&]*/gi, '$1[OCULTO]');
-}
 
 const httpLogger = pinoHttp({
   logger,
