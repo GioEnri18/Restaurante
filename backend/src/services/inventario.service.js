@@ -1,7 +1,7 @@
 const { Op, QueryTypes, col, fn, where: comparar } = require('sequelize');
 const { ACCIONES_AUDITORIA, CODIGOS_MOTIVO_AUDITORIA } = require('../config/constants');
 const { sequelize, withTransaction } = require('../config/database');
-const { CajaSesion, Compra, CompraDetalle, EstadoCaja, Ingrediente, InventarioMovimiento, Proveedor, TipoMovimientoInventario, UnidadMedida, Usuario } = require('../models');
+const { CajaSesion, Compra, CompraDetalle, EstadoCaja, Ingrediente, InventarioMovimiento, Proveedor, TipoMovimientoInventario, Usuario } = require('../models');
 const { BadRequestError, NotFoundError } = require('../shared/errors/AppError');
 const { AuditService } = require('../shared/services/audit.service');
 const { UnitConversionService } = require('../shared/services/unitConversion.service');
@@ -11,6 +11,7 @@ const { patronContiene } = require('../shared/utils/busqueda');
 const { buildPaginationMeta, parsePagination } = require('../shared/utils/pagination');
 const { round2, round4 } = require('../shared/utils/tax');
 const { exigirTurnoVigente } = require('../shared/utils/cajaVigencia');
+const { prepararDetalleCompra } = require('./inventario-compras');
 class InventarioService {
     static enrichIngrediente(ing) {
         const plain = ing.get({ plain: true });
@@ -87,48 +88,48 @@ class InventarioService {
             order: [['stockActualOz', 'ASC'], ['nombre', 'ASC'], ['id', 'ASC']],
             include: [{ model: Proveedor, as: 'proveedor', attributes: ['id', 'nombre', 'telefono'] }],
         });
-        let totalDeficitOz = 0;
+        const totales = { oz: 0, ml: 0 };
         const items = ingredientes.map((ing) => {
             const base = this.enrichIngrediente(ing);
             const deficitOz = round4(Math.abs(base.stockActualOz));
-            totalDeficitOz = round4(totalDeficitOz + deficitOz);
+            const unidad = UnitConversionService.unidadBasePara(ing.unidadBase);
+            totales[unidad] = round4(totales[unidad] + deficitOz);
             return {
                 ...base,
                 deficitOz,
-                deficitLb: UnitConversionService.ozToLb(deficitOz),
+                deficitLb: unidad === 'oz' ? UnitConversionService.ozToLb(deficitOz) : 0,
             };
         });
         return {
             items,
             resumen: {
                 cantidadIngredientes: items.length,
-                totalDeficitOz,
-                totalDeficitLb: UnitConversionService.ozToLb(totalDeficitOz),
+                totalDeficitOz: totales.oz, totalDeficitLb: UnitConversionService.ozToLb(totales.oz), totalDeficitMl: totales.ml,
             },
         };
     }
     static async crearIngrediente(user, input, clientMeta) {
         return withTransaction(async (tx) => {
-            const stockMinimoOz = UnitConversionService.toBaseOz(input.stockMinimo, input.unidadStockMinimo);
+            const unidadBase = UnitConversionService.unidadBasePara(input.unidadStockMinimo);
+            const esVolumen = unidadBase === 'ml';
+            const unidadMayor = esVolumen ? 'l' : 'lb';
+            const stockMinimoOz = UnitConversionService.toBaseOz(input.stockMinimo, input.unidadStockMinimo, unidadBase);
             const stockInicialOz = input.stockInicial
-                ? UnitConversionService.toMovimientoOz(input.stockInicial, input.unidadStockInicial ?? UnidadMedida.lb)
+                ? UnitConversionService.toMovimientoOz(input.stockInicial, input.unidadStockInicial ?? unidadMayor, false, unidadBase)
                 : 0;
             UnitConversionService.validarSaldoOz(stockMinimoOz);
-            const precioPorLb = round2(input.precioPorLb ?? 0);
-            if (stockInicialOz > 0 && precioPorLb < 0.01) {
-                throw new BadRequestError('Indica un costo inicial de al menos Q0.01 por libra para ingresar existencias');
-            }
-            const costoPromedioOz = precioPorLb > 0
-                ? UnitConversionService.pricePerLbToCostPerOz(precioPorLb)
-                : 0;
-            const ozPorUnidad = input.piezasPorLibra === undefined
-                ? null
-                : Number((UnitConversionService.FACTOR_LB_A_OZ / input.piezasPorLibra).toFixed(8));
+            const factor = UnitConversionService.factorUnidad(unidadMayor);
+            const costoPromedioOz = round4((esVolumen ? input.precioPorLitro : input.precioPorLb) / factor);
+            if (!(costoPromedioOz > 0)) throw new BadRequestError(`Indica un costo válido por ${esVolumen ? 'litro' : 'libra'}`);
+            if (esVolumen ? input.piezasPorLibra : input.piezasPorLitro) throw new BadRequestError('La medida por pieza no corresponde al ingrediente');
+            const piezas = esVolumen ? input.piezasPorLitro : input.piezasPorLibra;
+            const ozPorUnidad = piezas ? Number((factor / piezas).toFixed(8)) : null;
             const ingrediente = await Ingrediente.create({
                 sucursalId: user.sucursalId,
                 proveedorId: input.proveedorId ?? null,
                 codigo: input.codigo.trim().toUpperCase(),
                 nombre: input.nombre.trim(),
+                unidadBase,
                 stockActualOz: stockInicialOz,
                 stockMinimoOz,
                 costoPromedioOz,
@@ -161,6 +162,7 @@ class InventarioService {
                     stockMinimoOz,
                     costoPromedioOz,
                     piezasPorLibra: input.piezasPorLibra ?? null,
+                    piezasPorLitro: input.piezasPorLitro ?? null,
                 },
                 codigoMotivo: CODIGOS_MOTIVO_AUDITORIA.AJUSTE_DE_CONTEO,
                 motivo: 'Creación de ingrediente',
@@ -186,7 +188,8 @@ class InventarioService {
             const prevStockMinimoOz = Number(actual.stockMinimoOz);
             const prevProveedorId = actual.proveedorId;
             const nuevoStockMinimoOz = input.stockMinimo !== undefined
-                ? UnitConversionService.toBaseOz(input.stockMinimo, input.unidadStockMinimo ?? UnidadMedida.oz)
+                ? UnitConversionService.toBaseOz(input.stockMinimo, input.unidadStockMinimo ?? actual.unidadBase,
+                    UnitConversionService.unidadBasePara(actual.unidadBase))
                 : prevStockMinimoOz;
             UnitConversionService.validarSaldoOz(nuevoStockMinimoOz);
             await actual.update({
@@ -231,15 +234,20 @@ class InventarioService {
             if (!ingrediente) {
                 throw new NotFoundError('Ingrediente no encontrado');
             }
-            const cantidadOz = UnitConversionService.toMovimientoOz(input.cantidad, input.unidad);
-            const deltaOz = input.tipoAjuste === 'ENTRADA' ? cantidadOz : -cantidadOz;
+            const base = UnitConversionService.unidadBasePara(ingrediente.unidadBase);
+            const esConteo = input.tipoAjuste === 'CONTEO';
+            const stockAnteriorOz = Number(ingrediente.stockActualOz);
+            const cantidadOz = esConteo
+                ? UnitConversionService.toBaseOz(input.cantidad, input.unidad, base)
+                : UnitConversionService.toMovimientoOz(input.cantidad, input.unidad, false, base);
+            const deltaOz = round4(esConteo ? cantidadOz - stockAnteriorOz : input.tipoAjuste === 'ENTRADA' ? cantidadOz : -cantidadOz);
+            if (deltaOz === 0) return { ingrediente: this.enrichIngrediente(ingrediente), movimiento: null };
             if (deltaOz > 0 && Number(ingrediente.costoPromedioOz) <= 0) {
                 throw new BadRequestError('Registra una compra con costo antes de agregar existencias por ajuste');
             }
-            const stockAnteriorOz = Number(ingrediente.stockActualOz);
             const stockNuevoOz = round4(stockAnteriorOz + deltaOz);
             if (deltaOz < 0 && stockNuevoOz < 0) {
-                throw new BadRequestError(`El ajuste de salida dejaría el stock negativo (disponible: ${stockAnteriorOz} oz)`);
+                throw new BadRequestError(`El ajuste dejaría el stock negativo (disponible: ${stockAnteriorOz} ${base})`);
             }
             UnitConversionService.validarSaldoOz(stockNuevoOz, true);
             await ingrediente.update({ stockActualOz: stockNuevoOz }, { transaction: tx });
@@ -253,7 +261,7 @@ class InventarioService {
                 stockNuevoOz,
                 costoUnitarioOz: Number(ingrediente.costoPromedioOz),
                 referenciaTipo: 'AJUSTE',
-                motivo: `${input.motivo.trim()} (${input.cantidad} ${input.unidad} = ${cantidadOz} oz)`,
+                motivo: `${input.motivo.trim()} (${input.cantidad} ${input.unidad} = ${cantidadOz} ${base})`,
             }, { transaction: tx });
             const motivoAjuste = input.motivo.trim();
             const codigoMotivo = normalizarCodigoMotivo(
@@ -398,7 +406,7 @@ class InventarioService {
             }
             const sortedIds = Array.from(new Set(input.items.map((i) => i.ingredienteId))).sort((a, b) => a - b);
             // Bloqueo pesimista ordenado por ID para evitar condiciones de carrera con ventas concurrentes
-            const bloqueados = await sequelize.query(`SELECT id, stock_actual_oz, costo_promedio_oz, oz_por_unidad
+            const bloqueados = await sequelize.query(`SELECT id, stock_actual_oz, costo_promedio_oz, oz_por_unidad, unidad_base
          FROM ingredientes
          WHERE id IN (:ids) AND sucursal_id = :sucursalId AND activo = true
          ORDER BY id ASC
@@ -409,7 +417,7 @@ class InventarioService {
             });
             const estadoIngMap = new Map(bloqueados.map((b) => [
                 b.id,
-                { stockOz: Number(b.stock_actual_oz), costoOz: Number(b.costo_promedio_oz), ozPorUnidad: Number(b.oz_por_unidad) || null },
+                { stockOz: Number(b.stock_actual_oz), costoOz: Number(b.costo_promedio_oz), ozPorUnidad: Number(b.oz_por_unidad) || null, base: UnitConversionService.unidadBasePara(b.unidad_base) },
             ]));
             let totalCompra = 0;
             const detallesPreparados = [];
@@ -417,34 +425,12 @@ class InventarioService {
                 if (!estadoIngMap.has(item.ingredienteId)) {
                     throw new NotFoundError(`Ingrediente ID ${item.ingredienteId} no encontrado`);
                 }
-                const unidad = item.unidad ?? UnidadMedida.lb;
-                const cantidad = item.cantidad ?? item.cantidadLb;
-                const costoUnitario = round2(item.precioUnitario ?? item.precioPorLb);
-                const cantidadOz = UnitConversionService.toMovimientoOz(cantidad, unidad, true);
-                const precioPorLb = unidad === UnidadMedida.oz
-                    ? round2(costoUnitario * UnitConversionService.FACTOR_LB_A_OZ)
-                    : costoUnitario;
-                if (!(precioPorLb >= 0.01 && precioPorLb <= 99999999.99)) {
-                    throw new BadRequestError('El precio por libra está fuera del rango permitido');
-                }
-                const costoPorOz = UnitConversionService.pricePerLbToCostPerOz(precioPorLb);
-                const subtotal = round2(cantidad * costoUnitario);
-                totalCompra = round2(totalCompra + subtotal);
+                const detalle = prepararDetalleCompra(item, estadoIngMap.get(item.ingredienteId).base);
+                totalCompra = round2(totalCompra + detalle.subtotal);
                 if (totalCompra > 9999999999.99) {
                     throw new BadRequestError('El total de la compra excede el máximo permitido');
                 }
-                detallesPreparados.push({
-                    ingredienteId: item.ingredienteId,
-                    cantidadLb: UnitConversionService.ozToLb(cantidadOz),
-                    cantidadOz,
-                    cantidadUnidades: item.cantidadUnidades ?? null,
-                    precioPorLb,
-                    costoPorOz,
-                    subtotal,
-                    unidad,
-                    cantidad,
-                    costoUnitario,
-                });
+                detallesPreparados.push(detalle);
             }
             const compra = await Compra.create({
                 sucursalId: user.sucursalId,
@@ -572,7 +558,7 @@ class InventarioService {
                 {
                     model: CompraDetalle,
                     as: 'detalles',
-                    include: [{ model: Ingrediente, as: 'ingrediente', attributes: ['id', 'codigo', 'nombre'] }],
+                    include: [{ model: Ingrediente, as: 'ingrediente', attributes: ['id', 'codigo', 'nombre', 'unidadBase'] }],
                 },
             ],
         });
@@ -614,7 +600,7 @@ class InventarioService {
             offset: skip,
             limit,
             include: [
-                { model: Ingrediente, as: 'ingrediente', attributes: ['id', 'codigo', 'nombre'] },
+                { model: Ingrediente, as: 'ingrediente', attributes: ['id', 'codigo', 'nombre', 'unidadBase'] },
                 { model: Usuario, as: 'usuario', attributes: ['id', 'nombreCompleto'] },
             ],
         });

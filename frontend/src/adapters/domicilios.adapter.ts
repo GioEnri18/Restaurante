@@ -185,7 +185,7 @@ export const domiciliosAdapter = {
             ? {
               id: Number(facturaRaw.id),
               numeroCompleto: String(facturaRaw.numeroCompleto ?? ''),
-              estado: String(facturaRaw.estado ?? 'EMITIDA'),
+              numeroCopiaCaja: typeof facturaRaw.numeroCopiaCaja === 'string' ? facturaRaw.numeroCopiaCaja : null, estado: String(facturaRaw.estado ?? 'EMITIDA'),
               total: Number(facturaRaw.total ?? 0),
               costoEnvio: Number(facturaRaw.costoEnvio ?? 0),
               createdAt: String(facturaRaw.createdAt ?? ''),

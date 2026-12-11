@@ -4,9 +4,10 @@ import { mensajeErrorFormulario } from '../../../services/httpClient';
 import { Alert } from '../common/Alert';
 import { Field } from '../common/Field';
 import { Modal } from '../common/Modal';
+import { UnidadInventarioSelect } from './UnidadInventarioSelect';
 
 export interface AjusteStockPayload {
-  tipoAjuste: 'ENTRADA' | 'SALIDA';
+  tipoAjuste: 'CONTEO';
   cantidad: number;
   unidad: UnidadMedida;
   motivo: string;
@@ -19,7 +20,6 @@ interface AjusteStockModalProps {
 }
 
 const INITIAL_FORM = {
-  tipoAjuste: 'ENTRADA' as 'ENTRADA' | 'SALIDA',
   cantidad: '',
   unidad: 'oz' as UnidadMedida,
   motivo: '',
@@ -36,7 +36,7 @@ export const AjusteStockModal: React.FC<AjusteStockModalProps> = ({
 
   useEffect(() => {
     if (target) {
-      setAjusteForm(INITIAL_FORM);
+      setAjusteForm({ ...INITIAL_FORM, unidad: target.unidadBase ?? 'oz' });
       setError(null);
     }
   }, [target]);
@@ -53,7 +53,7 @@ export const AjusteStockModal: React.FC<AjusteStockModalProps> = ({
     setGuardando(true);
     try {
       await onAplicar(target.id, {
-        tipoAjuste: ajusteForm.tipoAjuste,
+        tipoAjuste: 'CONTEO',
         cantidad: Number(ajusteForm.cantidad),
         unidad: ajusteForm.unidad,
         motivo,
@@ -69,43 +69,26 @@ export const AjusteStockModal: React.FC<AjusteStockModalProps> = ({
   return (
     <Modal
       open={Boolean(target)}
-      title={`Ajuste Manual — ${target?.nombre ?? ''}`}
+      title={`Corregir conteo — ${target?.nombre ?? ''}`}
       onClose={() => { if (!guardando) onClose(); }}
       maxWidthClass="max-w-md"
     >
       <form onSubmit={handleSubmit} className="space-y-3">
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Tipo de ajuste" required>
-            <select
-              value={ajusteForm.tipoAjuste}
-              onChange={(e) =>
-                setAjusteForm({ ...ajusteForm, tipoAjuste: e.target.value as 'ENTRADA' | 'SALIDA' })
-              }
-              className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 text-sm font-bold"
-            >
-              <option value="ENTRADA">Entrada (+)</option>
-              <option value="SALIDA">Salida (-)</option>
-            </select>
-          </Field>
+          <p className="self-end py-2 text-sm text-slate-700">Existencia registrada: {target?.stockActualOz} {target?.unidadBase ?? 'oz'}</p>
           <Field label="Unidad" required>
-            <select
-              value={ajusteForm.unidad}
-              onChange={(e) =>
-                setAjusteForm({ ...ajusteForm, unidad: e.target.value as UnidadMedida })
-              }
+            <UnidadInventarioSelect unidad={ajusteForm.unidad} esVolumen={target?.unidadBase === 'ml'}
+              onChange={(unidad) => setAjusteForm({ ...ajusteForm, unidad })}
               className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 text-sm"
-            >
-              <option value="oz">Onzas (oz)</option>
-              <option value="lb">Libras (lb)</option>
-            </select>
+            />
           </Field>
         </div>
-        <Field label="Cantidad" required>
+        <Field label="Cantidad física contada" required>
           <input
             type="number"
             step="0.0001"
-            min="0.0001"
-            placeholder="Cantidad"
+            min="0"
+            placeholder="Cantidad contada"
             value={ajusteForm.cantidad}
             onChange={(e) => setAjusteForm({ ...ajusteForm, cantidad: e.target.value })}
             className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 text-sm"

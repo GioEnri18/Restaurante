@@ -117,6 +117,18 @@ describe('print-agent ESC/POS y seguridad local', () => {
     assert.equal(contarOcurrencias(conGaveta, CMD.FEED_AND_PARTIAL_CUT), 1);
   });
 
+  it('imprime un folio distinto en cada documento del mismo pedido', () => {
+    const paquete = generarEscPosPaquete({
+      ...TICKET_PRUEBA,
+      factura: { ...TICKET_PRUEBA.factura, numeroCompleto: 'LLV-000128-CLI', numeroCopiaCaja: 'LLV-000128-CAJ' },
+      comanda: { ...TICKET_PRUEBA.comanda, numeroComanda: 'LLV-000128-COC' },
+    }, { incluirFactura: true, incluirComandaCocina: true });
+    const cliente = paquete.indexOf(Buffer.from('LLV-000128-CLI'));
+    const caja = paquete.indexOf(Buffer.from('LLV-000128-CAJ'));
+    const cocina = paquete.indexOf(Buffer.from('LLV-000128-COC'));
+    assert.ok(cliente >= 0 && caja > cliente && cocina > caja);
+  });
+
   it('Solo acepta IPs privadas RFC1918 (excluye loopback/link-local/multicast/broadcast) y orígenes exactos', () => {
     assert.equal(esIpPrivadaValida('192.168.1.50'), true);
     assert.equal(esIpPrivadaValida('10.0.0.15'), true);

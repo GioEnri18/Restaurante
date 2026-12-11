@@ -71,7 +71,6 @@ Venta.init({
     costoEnvio: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0, field: 'costo_envio' },
     datosDeliveryJson: { type: DataTypes.JSONB, allowNull: true, field: 'datos_delivery_json' },
 }, { sequelize, tableName: 'ventas', timestamps: true, createdAt: true, updatedAt: false });
-// ==================== VENTA_DETALLE ====================
 class VentaDetalle extends Model {
 }
 VentaDetalle.init({
@@ -99,6 +98,7 @@ Factura.init({
     serie: { type: DataTypes.STRING(10), allowNull: false },
     numero: { type: DataTypes.INTEGER, allowNull: false },
     numeroCompleto: { type: DataTypes.STRING(30), allowNull: false, field: 'numero_completo' },
+    numeroCopiaCaja: { type: DataTypes.STRING(30), field: 'numero_copia_caja' },
     clienteNit: { type: DataTypes.STRING(25), allowNull: false, defaultValue: 'CF', field: 'cliente_nit' },
     clienteNombre: { type: DataTypes.STRING(150), allowNull: false, defaultValue: 'Consumidor Final', field: 'cliente_nombre' },
     clienteDireccion: { type: DataTypes.STRING(250), allowNull: true, defaultValue: 'Ciudad', field: 'cliente_direccion' },

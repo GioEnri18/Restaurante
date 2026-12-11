@@ -1,8 +1,9 @@
 const { createHash, randomBytes } = require('node:crypto');
-const { Op, QueryTypes, col, fn, where } = require('sequelize');
+const { Op, col, fn, where } = require('sequelize');
 const { ACCIONES_AUDITORIA } = require('../config/constants');
-const { getPgErrorCode, sequelize, withTransaction } = require('../config/database');
+const { getPgErrorCode, withTransaction } = require('../config/database');
 const { env } = require('../config/env');
+const { reservarFolioServicio } = require('../shared/services/folios-servicio.service');
 const {
   Categoria,
   Cliente,
@@ -528,19 +529,7 @@ class PublicPedidosService {
         }
 
         // 5. Correlativo atómico por sucursal + token aleatorio de seguimiento
-        const [corrRow] = await sequelize.query(
-          `UPDATE "sucursales"
-           SET "correlativo_domicilio" = "correlativo_domicilio" + 1
-           WHERE "id" = :sucursalId
-           RETURNING "correlativo_domicilio" AS "correlativo"`,
-          {
-            replacements: { sucursalId },
-            type: QueryTypes.SELECT,
-            transaction: tx,
-          },
-        );
-        const prefijo = esDelivery ? 'DOM' : 'LLV';
-        const numeroPedido = `${prefijo}-${String(corrRow.correlativo).padStart(6, '0')}`;
+        const numeroPedido = await reservarFolioServicio(sucursalId, input.tipoEntrega, tx);
         const trackingToken = randomBytes(12).toString('hex');
 
         const metodoPagoEsperado = input.metodoPagoEsperado || MetodoPago.EFECTIVO;

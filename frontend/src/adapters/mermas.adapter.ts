@@ -39,6 +39,7 @@ interface RawMermasResumenJson {
   costoTotalMermas?: number | string;
   totalOzMermadas?: number | string;
   totalLbMermadas?: number | string;
+  totalMlMermados?: number | string;
 }
 
 /** Respuesta JSON cruda del listado paginado de mermas. */
@@ -52,14 +53,12 @@ function asRecord<T>(raw: unknown): T {
   return (raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as T;
 }
 
-/** Estrecha un valor desconocido a un arreglo tipado (o vacío si no es arreglo). */
 function asArray<T>(raw: unknown): T[] {
   return Array.isArray(raw) ? (raw as T[]) : [];
 }
 
-/** Normaliza la unidad de medida a la unión permitida (lb | oz). */
 function toUnidadMedida(value: unknown): UnidadMedida {
-  return value === 'lb' ? 'lb' : 'oz';
+  return value === 'lb' || value === 'l' || value === 'ml' ? value : 'oz';
 }
 
 /** Normaliza el motivo de merma a la unión de dominio permitida. */
@@ -109,6 +108,7 @@ export const mermasAdapter = {
         costoTotalMermas: Number(resumen.costoTotalMermas ?? 0),
         totalOzMermadas: Number(resumen.totalOzMermadas ?? 0),
         totalLbMermadas: Number(resumen.totalLbMermadas ?? 0),
+        ...(resumen.totalMlMermados !== undefined ? { totalMlMermados: Number(resumen.totalMlMermados) } : {}),
       },
       meta,
     };

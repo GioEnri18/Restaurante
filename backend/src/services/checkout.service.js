@@ -2,6 +2,7 @@ const crypto = require('node:crypto');
 const { Op, QueryTypes, UniqueConstraintError } = require('sequelize');
 const { ACCIONES_AUDITORIA, CODIGOS_MOTIVO_AUDITORIA } = require('../config/constants');
 const { getPgErrorCode, sequelize, withTransaction } = require('../config/database');
+const { reservarFolioServicio } = require('../shared/services/folios-servicio.service');
 const { env } = require('../config/env');
 const {
   CajaMovimiento,
@@ -189,7 +190,9 @@ class CheckoutService {
       exigirTurnoVigente(cajaAbierta);
     }
 
-    // 2. Validar y ocupar mesa si el servicio elegido es MESA
+    const folio = opciones.folioServicio ?? await reservarFolioServicio(user.sucursalId, input.tipoServicio, tx);
+    const [serieFactura, correlativo] = folio.split('-');
+    // Validar y ocupar mesa si el servicio elegido es MESA
     let mesaNumero = null;
     if (input.tipoServicio === TipoServicio.MESA) {
       if (!input.mesaId) {
@@ -427,20 +430,8 @@ class CheckoutService {
       );
     }
 
-    // 9. Incremento atómico de correlativos de factura (y comanda solo si no existe ya)
     const [sucursalRow] = await sequelize.query(
-      comandaExistente
-        ? `UPDATE sucursales
-           SET correlativo_actual = correlativo_actual + 1,
-               updated_at = NOW()
-           WHERE id = :sucursalId
-           RETURNING id, nombre, nit, direccion, telefono, serie_factura, correlativo_actual, correlativo_comanda`
-        : `UPDATE sucursales
-           SET correlativo_actual = correlativo_actual + 1,
-               correlativo_comanda = correlativo_comanda + 1,
-               updated_at = NOW()
-           WHERE id = :sucursalId
-           RETURNING id, nombre, nit, direccion, telefono, serie_factura, correlativo_actual, correlativo_comanda`,
+      'SELECT nombre, nit, direccion, telefono FROM sucursales WHERE id = :sucursalId',
       {
         replacements: { sucursalId: user.sucursalId },
         type: QueryTypes.SELECT,
@@ -452,11 +443,8 @@ class CheckoutService {
       throw new NotFoundError('Sucursal no encontrada');
     }
 
-    const numeroFactura = sucursalRow.correlativo_actual;
-    const numeroCompleto = `${sucursalRow.serie_factura}-${String(numeroFactura).padStart(6, '0')}`;
-    const numeroComanda = comandaExistente
-      ? comandaExistente.numeroComanda
-      : `CMD-${String(sucursalRow.correlativo_comanda).padStart(5, '0')}`;
+    const numeroCompleto = `${folio}-CLI`;
+    const numeroComanda = comandaExistente?.numeroComanda ?? `${folio}-COC`;
 
     // 10. Crear Venta + Detalles
     const fechaCobro = pendienteCobro ? null : new Date();
@@ -500,9 +488,10 @@ class CheckoutService {
       {
         sucursalId: user.sucursalId,
         ventaId: venta.id,
-        serie: sucursalRow.serie_factura,
-        numero: numeroFactura,
+        serie: serieFactura,
+        numero: Number(correlativo),
         numeroCompleto,
+        numeroCopiaCaja: `${folio}-CAJ`,
         clienteNit: input.clienteNit?.trim() || 'CF',
         clienteNombre: input.clienteNombre?.trim() || 'Consumidor Final',
         clienteDireccion: input.clienteDireccion?.trim() || 'Ciudad',

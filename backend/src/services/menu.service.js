@@ -126,10 +126,9 @@ class MenuService {
               {
                 model: Ingrediente,
                 as: 'ingrediente',
-                // Aislamiento: solo se leen existencias y costos de la sucursal del usuario
                 where: { sucursalId, activo: true },
                 required: false,
-                attributes: ['id', 'codigo', 'nombre', 'stockActualOz', 'costoPromedioOz', 'ozPorUnidad'],
+                attributes: ['id', 'codigo', 'nombre', 'stockActualOz', 'costoPromedioOz', 'ozPorUnidad', 'unidadBase'],
               },
             ],
           },
@@ -252,6 +251,7 @@ class MenuService {
           ingredienteNombre: r.ingrediente?.nombre ?? '',
           cantidadOz: r.cantidadOz,
           cantidadUnidades: r.cantidadUnidades,
+          unidadBase: r.ingrediente?.unidadBase,
           stockActualOz: Number(r.ingrediente?.stockActualOz ?? 0),
         })),
       };

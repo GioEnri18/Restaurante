@@ -1,11 +1,12 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Trash2 } from 'lucide-react';
 import { IngredienteModel, MermasListadoModel, MotivoMerma, UnidadMedida } from '../../models';
+import { convertirABase, ETIQUETA_UNIDAD, unidadesInventario } from '../../utils/unidadesInventario';
 import { isAbortError } from '../../services/httpClient';
 import { inventarioService } from '../../services/inventario.service';
 import { mermasService } from '../../services/mermas.service';
 import { useAuthStore } from '../../store/auth.store';
-import { formatCurrency, formatDateTime, lbToOzPreview } from '../../utils/formatters';
+import { formatCurrency, formatDateTime } from '../../utils/formatters';
 import { generarUuid } from '../../utils/idempotency';
 import { Alert } from '../components/common/Alert';
 import { Badge } from '../components/common/Badge';
@@ -125,9 +126,8 @@ export const MermasPage: React.FC = () => {
     }
   };
 
-  const cantidadOzPreview =
-    form.unidad === 'lb' ? lbToOzPreview(Number(form.cantidad || 0)) : Number(form.cantidad || 0);
-
+  const esVolumen = ingredientes.find((i) => String(i.id) === form.ingredienteId)?.unidadBase === 'ml';
+  const cantidadOzPreview = convertirABase(Number(form.cantidad || 0), form.unidad);
   return (
     <div className="space-y-5">
       <div>
@@ -142,7 +142,6 @@ export const MermasPage: React.FC = () => {
       {error && <Alert type="error" message={error} />}
       {success && <Alert type="success" message={success} />}
 
-      {/* KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <p className="text-xs font-semibold uppercase text-slate-500">Costo de las pérdidas</p>
@@ -154,6 +153,7 @@ export const MermasPage: React.FC = () => {
           <p className="text-xs font-semibold uppercase text-slate-500">Cantidad total (oz)</p>
           <p className="mt-1 text-2xl font-black text-slate-900">
             {(listado?.resumen.totalOzMermadas ?? 0).toFixed(2)} oz
+            {Boolean(listado?.resumen.totalMlMermados) && ` · ${listado?.resumen.totalMlMermados} ml`}
           </p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -179,13 +179,14 @@ export const MermasPage: React.FC = () => {
               <select
                 ref={ingredienteSelectRef}
                 value={form.ingredienteId}
-                onChange={(e) => setForm({ ...form, ingredienteId: e.target.value })}
+                onChange={(e) => setForm({ ...form, ingredienteId: e.target.value,
+                  unidad: ingredientes.find((i) => String(i.id) === e.target.value)?.unidadBase ?? 'oz' })}
                 className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 text-sm"
               >
                 <option value="">-- Seleccionar ingrediente --</option>
                 {ingredientes.map((i) => (
                   <option key={i.id} value={i.id}>
-                    {i.nombre} (disp: {i.stockActualOz.toFixed(1)} oz)
+                    {i.nombre} (disp: {i.stockActualOz.toFixed(1)} {i.unidadBase ?? 'oz'})
                   </option>
                 ))}
               </select>
@@ -208,14 +209,13 @@ export const MermasPage: React.FC = () => {
                   onChange={(e) => setForm({ ...form, unidad: e.target.value as UnidadMedida })}
                   className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 text-sm"
                 >
-                  <option value="oz">Onzas (oz)</option>
-                  <option value="lb">Libras (lb)</option>
+                  {unidadesInventario(esVolumen).map((unidad) => <option key={unidad} value={unidad}>{ETIQUETA_UNIDAD[unidad]}</option>)}
                 </select>
               </Field>
             </div>
 
             <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
-              Se descontarán <strong>{cantidadOzPreview.toFixed(4)} oz</strong> del inventario.
+              Se descontarán <strong>{cantidadOzPreview.toFixed(4)} {esVolumen ? 'ml' : 'oz'}</strong> del inventario.
             </p>
 
             <Field label="¿Qué pasó?" labelClassName="mb-1 block text-sm font-bold text-slate-700">
@@ -325,7 +325,7 @@ export const MermasPage: React.FC = () => {
                       <td className="py-2.5 px-2 text-xs text-slate-500">{formatDateTime(m.fecha)}</td>
                       <td className="py-2.5 px-2 font-bold text-slate-900">{m.ingredienteNombre}</td>
                       <td className="py-2.5 px-2">
-                        {m.cantidadOriginal} {m.unidadOriginal} ({m.cantidadOz} oz)
+                        {m.cantidadOriginal} {m.unidadOriginal} ({m.cantidadOz} {m.unidadOriginal === 'ml' || m.unidadOriginal === 'l' ? 'ml' : 'oz'})
                       </td>
                       <td className="py-2.5 px-2">
                         <Badge variant="warning">{ETIQUETA_MOTIVO[m.motivo] ?? m.motivo}</Badge>

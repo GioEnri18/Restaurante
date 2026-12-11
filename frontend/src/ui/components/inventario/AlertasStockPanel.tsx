@@ -37,7 +37,7 @@ export function AlertasStockPanel({ ingredientes, onComprar, onVerPendientes }: 
                   {onComprar ? <button type="button" className="text-left font-semibold underline underline-offset-2"
                     aria-label={`Ingresar compra de ${item.nombre}`} onClick={() => onComprar(item)}>{item.nombre}</button>
                     : <span className="font-semibold">{item.nombre}</span>}
-                  <p className="text-xs">{item.stockActualOz.toFixed(2)} oz restantes</p>
+                  <p className="text-xs">{item.stockActualOz.toFixed(2)} {item.unidadBase ?? 'oz'} restantes</p>
                 </li>
               ))}
             </ul>

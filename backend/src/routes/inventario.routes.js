@@ -16,28 +16,31 @@ const {
     refinarRangoFechas,
     textoBusqueda,
 } = require('../shared/validators/common.validators');
+const unidadInventario = z.enum(['lb', 'oz', 'l', 'ml']);
 const crearIngredienteSchema = z.object({
     codigo: z.string().trim().min(2).max(30),
     nombre: z.string().trim().min(2).max(120),
     proveedorId: idPositivo.nullable().optional(),
     stockMinimo: numeroDecimal.pipe(z.number().min(0)),
-    unidadStockMinimo: z.enum(['lb', 'oz']).default('lb'),
+    unidadStockMinimo: unidadInventario.default('lb'),
     stockInicial: numeroDecimal.pipe(z.number().min(0)).optional(),
-    unidadStockInicial: z.enum(['lb', 'oz']).optional().default('lb'),
+    unidadStockInicial: unidadInventario.optional(),
     piezasPorLibra: numeroDecimal.pipe(z.number().min(0.0001).max(100000)).optional(),
-    precioPorLb: numeroDecimal.pipe(z.number().min(0.01, 'Indica un costo por libra mayor que cero').max(99999999.99)),
+    piezasPorLitro: numeroDecimal.pipe(z.number().min(0.0001).max(100000)).optional(),
+    precioPorLb: numeroDecimal.pipe(z.number().min(0.01).max(99999999.99)).optional(),
+    precioPorLitro: numeroDecimal.pipe(z.number().min(0.01).max(99999999.99)).optional(),
 });
 const actualizarIngredienteSchema = z.object({
     nombre: z.string().trim().min(2).max(120).optional(),
     proveedorId: idPositivo.nullable().optional(),
     stockMinimo: numeroDecimal.pipe(z.number().min(0)).optional(),
-    unidadStockMinimo: z.enum(['lb', 'oz']).optional(),
+    unidadStockMinimo: unidadInventario.optional(),
     activo: z.boolean().optional(),
 });
 const ajustarStockSchema = z.object({
-    tipoAjuste: z.enum(['ENTRADA', 'SALIDA']),
-    cantidad: cantidadMovimiento,
-    unidad: z.enum(['lb', 'oz']).default('oz'),
+    tipoAjuste: z.enum(['ENTRADA', 'SALIDA', 'CONTEO']),
+    cantidad: numeroDecimal.pipe(z.number().min(0).max(999999.9999)),
+    unidad: unidadInventario.default('oz'),
     motivo: z.string().trim().min(4, 'Indica el motivo del ajuste').max(250),
     codigoMotivo: z.enum(Object.values(CODIGOS_MOTIVO_AUDITORIA)).optional(),
 });
@@ -57,7 +60,7 @@ const registrarCompraSchema = z.object({
         z.object({
             ingredienteId: idPositivo,
             cantidad: cantidadMovimiento,
-            unidad: z.enum(['lb', 'oz']),
+            unidad: unidadInventario,
             cantidadUnidades: z.coerce.number().int().min(1).max(1000000).optional(),
             precioUnitario: numeroDecimal.pipe(z.number().min(0.01, 'El costo unitario debe ser de al menos Q0.01').max(99999999.99)),
         }),
@@ -70,7 +73,6 @@ const registrarCompraSchema = z.object({
         .min(1, 'Agrega al menos un ingrediente a la compra')
         .max(200, 'La compra no puede tener más de 200 ingredientes'),
 });
-// Auditoría P1: validación de query params y :id
 const busquedaQuerySchema = z.object({
     search: textoBusqueda(80).optional(),
     page: paginacionQuery.page,
@@ -78,14 +80,12 @@ const busquedaQuerySchema = z.object({
     soloNegativos: z.enum(['true', 'false']).optional(),
 });
 const paginacionQuerySchema = z.object(paginacionQuery);
-const listarMovimientosQuerySchema = z
-    .object({
+const listarMovimientosQuerySchema = z.object({
     ...paginacionQuery,
     ...rangoFechasQuery,
     ingredienteId: enteroPositivoStr.optional(),
     tipo: textoBusqueda(40).optional(),
-})
-    .superRefine(refinarRangoFechas);
+}).superRefine(refinarRangoFechas);
 const mermasPorIngredienteQuerySchema = z
     .object({
     ...paginacionQuery,

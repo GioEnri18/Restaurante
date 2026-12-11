@@ -214,7 +214,8 @@ function generarEscPosFactura(ticket, opciones = {}) {
   const reimp = Number(ticket.factura?.reimpresionesCount || 0) > 0
     ? ` (COPIA #${ticket.factura.reimpresionesCount})`
     : '';
-  chunks.push(linea(`FACTURA ${ticket.factura?.numeroCompleto || ''}${reimp}`));
+  const numero = (etiquetaCopia && ticket.factura?.numeroCopiaCaja) || ticket.factura?.numeroCompleto || '';
+  chunks.push(linea(`FACTURA ${numero}${reimp}`));
   if (etiquetaCopia) {
     chunks.push(linea(`*** ${etiquetaCopia.toUpperCase()} ***`));
   }
@@ -234,7 +235,6 @@ function generarEscPosFactura(ticket, opciones = {}) {
   chunks.push(CMD.BOLD_OFF);
   chunks.push(CMD.ALIGN_LEFT, separador(columnas, '='));
 
-  // Datos generales
   chunks.push(linea(`Fecha: ${formatearFechaHora(ticket.factura?.createdAt)}`));
   chunks.push(CMD.BOLD_ON, linea(`Cliente: ${ticket.factura?.clienteNombre || 'Consumidor Final'}`), CMD.BOLD_OFF);
   chunks.push(linea(`NIT: ${ticket.factura?.clienteNit || 'CF'}`));

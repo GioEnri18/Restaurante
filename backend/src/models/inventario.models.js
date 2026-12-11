@@ -1,7 +1,6 @@
 const { DataTypes, Model } = require('sequelize');
 const { sequelize } = require('../config/database');
 const { UnidadMedida } = require('./enums');
-// ==================== PROVEEDOR ====================
 class Proveedor extends Model {
 }
 Proveedor.init({
@@ -30,7 +29,6 @@ Ingrediente.init({
     ozPorUnidad: { type: DataTypes.DECIMAL(16, 8), field: 'oz_por_unidad' },
     activo: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
 }, { sequelize, tableName: 'ingredientes', timestamps: true, createdAt: true, updatedAt: true });
-// ==================== COMPRA ====================
 class Compra extends Model {
 }
 Compra.init({
@@ -43,7 +41,6 @@ Compra.init({
     observaciones: { type: DataTypes.STRING(300), allowNull: true },
     fechaCompra: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW, field: 'fecha_compra' },
 }, { sequelize, tableName: 'compras', timestamps: true, createdAt: true, updatedAt: false });
-// ==================== COMPRA_DETALLE ====================
 class CompraDetalle extends Model {
 }
 CompraDetalle.init({
@@ -56,6 +53,9 @@ CompraDetalle.init({
     precioPorLb: { type: DataTypes.DECIMAL(10, 2), allowNull: false, field: 'precio_por_lb' },
     costoPorOz: { type: DataTypes.DECIMAL(12, 4), allowNull: false, field: 'costo_por_oz' },
     subtotal: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+    unidadCompra: { type: DataTypes.STRING(2), field: 'unidad_compra' },
+    cantidadCompra: { type: DataTypes.DECIMAL(10, 4), field: 'cantidad_compra' },
+    precioUnitarioCompra: { type: DataTypes.DECIMAL(10, 2), field: 'precio_unitario_compra' },
 }, { sequelize, tableName: 'compra_detalles', timestamps: false });
 // ==================== INVENTARIO_MOVIMIENTO (KARDEX) ====================
 class InventarioMovimiento extends Model {

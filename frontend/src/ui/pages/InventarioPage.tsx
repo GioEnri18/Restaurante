@@ -25,7 +25,7 @@ import { isAbortError } from '../../services/httpClient';
 import { inventarioService, ResumenEnNegativo } from '../../services/inventario.service';
 import { ventasService } from '../../services/ventas.service';
 import { useAuthStore } from '../../store/auth.store';
-import { lbToOzPreview } from '../../utils/formatters';
+import { convertirABase } from '../../utils/unidadesInventario';
 import { Alert } from '../components/common/Alert';
 import { AjusteStockModal, AjusteStockPayload } from '../components/inventario/AjusteStockModal';
 import { CambiarPrecioModal } from '../components/inventario/CambiarPrecioModal';
@@ -328,7 +328,7 @@ export const InventarioPage: React.FC = () => {
         ],
       });
       setSuccess(
-        `Compra registrada. Se sumaron ${payload.unidad === 'lb' ? lbToOzPreview(payload.cantidad) : payload.cantidad} oz al inventario.`,
+        `Compra registrada. Se sumaron ${convertirABase(payload.cantidad, payload.unidad)} ${payload.unidad === 'l' || payload.unidad === 'ml' ? 'ml' : 'oz'} al inventario.`,
       );
       await cargarTodo();
       return true;

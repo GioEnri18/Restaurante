@@ -68,6 +68,7 @@ interface RawRecetaItemJson {
   ingredienteId?: number | string;
   ingredienteNombre?: string;
   cantidadOz?: number | string;
+  unidadBase?: string;
   stockActualOz?: number | string;
 }
 
@@ -146,6 +147,7 @@ interface RawTicketSucursalJson {
 interface RawTicketFacturaJson {
   id?: number | string;
   numeroCompleto?: string;
+  numeroCopiaCaja?: string | null;
   serie?: string;
   clienteNit?: string;
   clienteNombre?: string;
@@ -214,12 +216,10 @@ interface RawConfirmarVentaJson {
   venta?: RawTicketVentaJson | null;
 }
 
-/** Estrecha un valor desconocido a un objeto plano tipado (o vacío si no es objeto). */
 function asRecord<T>(raw: unknown): T {
   return (raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as T;
 }
 
-/** Estrecha un valor desconocido a un arreglo tipado (o vacío si no es arreglo). */
 function asArray<T>(raw: unknown): T[] {
   return Array.isArray(raw) ? (raw as T[]) : [];
 }
@@ -262,12 +262,10 @@ function toEstadoMesa(value: unknown): MesaModel['estado'] {
   return 'DISPONIBLE';
 }
 
-/** Normaliza el método de pago a la unión de dominio permitida. */
 function toMetodoPago(value: unknown): MetodoPago {
   return value === 'TARJETA' || value === 'SIN_COBRO' ? value : 'EFECTIVO';
 }
 
-/** Normaliza el estado de la factura emitida. */
 function toEstadoFactura(value: unknown): 'EMITIDA' | 'ANULADA' {
   return value === 'ANULADA' ? 'ANULADA' : 'EMITIDA';
 }
@@ -400,6 +398,7 @@ export const ventasAdapter = {
               ingredienteNombre: String(r.ingredienteNombre ?? ''),
               cantidadOz: Number(r.cantidadOz ?? 0),
               cantidadUnidades: r.cantidadUnidades ?? null,
+              ...(r.unidadBase === 'ml' ? { unidadBase: 'ml' as const } : {}),
               stockActualOz: Number(r.stockActualOz ?? 0),
             };
           }),
@@ -451,6 +450,7 @@ export const ventasAdapter = {
       factura: {
         id: Number(factura.id),
         numeroCompleto: String(factura.numeroCompleto ?? ''),
+        numeroCopiaCaja: factura.numeroCopiaCaja ?? null,
         serie: String(factura.serie ?? 'A'),
         clienteNit: String(factura.clienteNit ?? 'CF'),
         clienteNombre: String(factura.clienteNombre ?? 'Consumidor Final'),

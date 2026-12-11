@@ -232,7 +232,6 @@ export const ReportesPage: React.FC = () => {
 
       {error && <Alert type="error" message={error} />}
 
-      {/* KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-xs font-semibold uppercase text-slate-500">Ingresos Totales</p>
@@ -241,6 +240,10 @@ export const ReportesPage: React.FC = () => {
           </p>
           <p className="mt-1 text-xs text-slate-500">
             {k?.cantidadVentas ?? 0} ventas · Ticket prom: {formatCurrency(k?.ticketPromedio ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Domicilio: {resumen?.porTipoServicio.DELIVERY?.cantidad ?? 0} · Para llevar: {resumen?.porTipoServicio.LLEVAR?.cantidad ?? 0}
+            {' · '}Comer aquí: {(resumen?.porTipoServicio.MOSTRADOR?.cantidad ?? 0) + (resumen?.porTipoServicio.MESA?.cantidad ?? 0)}
           </p>
         </div>
 
@@ -275,7 +278,6 @@ export const ReportesPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Indicador informativo de domicilios facturados pendientes de cobro (Fase 2) */}
       {resumen && resumen.porCobrar.cantidad > 0 && (
         <div
           role="status"
@@ -320,7 +322,7 @@ export const ReportesPage: React.FC = () => {
                 <span>
                   <strong>{k.ingredientesEnNegativoCount}</strong> ingrediente(s) con déficit acumulado de{' '}
                   <strong>{k.deficitTotalInventarioOz.toFixed(2)} oz</strong> (
-                  {k.deficitTotalInventarioLb.toFixed(2)} lb) pendiente de compensar con compras.
+                  {k.deficitTotalInventarioLb.toFixed(2)} lb){Boolean(k.deficitTotalInventarioMl) && ` · ${k.deficitTotalInventarioMl} ml`} pendiente de compensar con compras.
                 </span>
               ) : (
                 <span className="text-slate-600">0 ingredientes en saldo negativo.</span>
@@ -368,7 +370,6 @@ export const ReportesPage: React.FC = () => {
         </section>
       )}
 
-      {/* Gráficos */}
       {loading ? (
         <div className="rounded-2xl bg-white p-10 text-center text-slate-600">Generando estadísticas...</div>
       ) : (
@@ -433,7 +434,6 @@ export const ReportesPage: React.FC = () => {
         </div>
       )}
 
-      {/* Tabla detallada Top Productos */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm overflow-x-auto">
         <h2 className="mb-3 text-base font-bold text-slate-900">Rentabilidad por Platillo</h2>
         <table className="w-full min-w-[620px] text-left text-sm">

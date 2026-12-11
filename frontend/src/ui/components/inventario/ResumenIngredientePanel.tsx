@@ -20,11 +20,6 @@ const boton = 'min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-sem
 const input = 'min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 const formatoCantidad = new Intl.NumberFormat('es-GT', { maximumFractionDigits: 4 });
 
-function cantidad(oz: number | null) {
-  if (oz === null) return '—';
-  return `${formatoCantidad.format(oz)} oz · ${formatoCantidad.format(oz / 16)} lb`;
-}
-
 function monto(valor: number | null) {
   return valor === null ? '—' : formatCurrency(valor);
 }
@@ -79,6 +74,9 @@ export function ResumenIngredientePanel({ ingredienteInicial = null, rangoInicia
   const mostrarMermas = vista === 'todo' || vista === 'mermas';
   const rangoValido = Boolean(rango.desde && rango.hasta && rango.desde <= rango.hasta);
   const totales = datos?.totales;
+  const volumen = datos?.ingrediente.unidadBase === 'ml';
+  const cantidad = (valor: number | null) => valor === null ? '—'
+    : `${formatoCantidad.format(valor)} ${volumen ? 'ml' : 'oz'} · ${formatoCantidad.format(valor / (volumen ? 1000 : 16))} ${volumen ? 'l' : 'lb'}`;
   const hoy = rangoActual('dia').hasta;
 
   return (
@@ -147,7 +145,7 @@ export function ResumenIngredientePanel({ ingredienteInicial = null, rangoInicia
             <div className="rounded-xl bg-sky-50 p-3">
               <dt className="text-xs font-semibold text-slate-600">Compras</dt>
               <dd className="font-bold">{cantidad(totales.comprasOz)} · {monto(totales.costoCompras)}</dd>
-              <dd className="text-xs">Costo promedio actual {monto(datos.ingrediente.costoPromedioOz * 16)} por libra</dd>
+              <dd className="text-xs">Costo promedio actual {monto(datos.ingrediente.costoPromedioOz * (volumen ? 1000 : 16))} por {volumen ? 'litro' : 'libra'}</dd>
             </div>
             <div className="rounded-xl bg-orange-50 p-3">
               <dt className="text-xs font-semibold text-slate-600">Consumo en pedidos y ventas</dt>

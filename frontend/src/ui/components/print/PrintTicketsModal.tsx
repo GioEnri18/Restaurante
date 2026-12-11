@@ -61,7 +61,7 @@ function renderFacturaContenido(ticket: TicketImprimibleModel, etiquetaCopia?: s
           <p className="font-semibold text-black">Tel: {ticket.sucursal.telefono}</p>
         )}
         <p className="ticket-subtitulo mt-2 text-sm font-black text-black">
-          FACTURA {ticket.factura.numeroCompleto}
+          FACTURA {etiquetaCopia ? ticket.factura.numeroCopiaCaja ?? ticket.factura.numeroCompleto : ticket.factura.numeroCompleto}
           {ticket.factura.reimpresionesCount > 0 && ` (COPIA #${ticket.factura.reimpresionesCount})`}
         </p>
         {etiquetaCopia && (

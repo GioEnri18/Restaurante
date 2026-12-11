@@ -256,7 +256,7 @@ export const RecetasPreciosGrid: React.FC<RecetasPreciosGridProps> = ({
                     p.receta.map((r) => (
                       <div key={r.ingredienteId} className="flex justify-between">
                         <span>{r.ingredienteNombre}</span>
-                        <strong>{r.cantidadUnidades ? `${r.cantidadUnidades} piezas` : `${r.cantidadOz} oz`}</strong>
+                        <strong>{r.cantidadUnidades ? `${r.cantidadUnidades} piezas` : `${r.cantidadOz} ${r.unidadBase ?? 'oz'}`}</strong>
                       </div>
                     ))
                   )}

@@ -138,22 +138,21 @@ export const ExistenciasTable: React.FC<ExistenciasTableProps> = ({
           </span>
           <span className="font-extrabold">
             Déficit acumulado: {resumenNegativos.totalDeficitOz.toFixed(2)} oz ({resumenNegativos.totalDeficitLb.toFixed(2)} lb)
+            {Boolean(resumenNegativos.totalDeficitMl) && ` · ${resumenNegativos.totalDeficitMl} ml`}
           </span>
         </div>
       )}
 
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] text-left text-sm">
-          <caption className="sr-only">
-            Existencias actuales de ingredientes en onzas y libras
-          </caption>
+          <caption className="sr-only">Existencias de ingredientes en su unidad de medida</caption>
           <thead>
             <tr className="border-b text-xs uppercase text-slate-500">
               <th scope="col" className="px-2 py-3">Ingrediente</th>
               <th scope="col" className="px-2 py-3">Proveedor</th>
-              <th scope="col" className="px-2 py-3 text-right">Stock (oz)</th>
-              <th scope="col" className="px-2 py-3 text-right">Equivalente (lb)</th>
-              <th scope="col" className="px-2 py-3 text-right">Mínimo (oz)</th>
+              <th scope="col" className="px-2 py-3 text-right">Stock</th>
+              <th scope="col" className="px-2 py-3 text-right">Equivalente</th>
+              <th scope="col" className="px-2 py-3 text-right">Mínimo</th>
               <th scope="col" className="px-2 py-3 text-right">Costo promedio</th>
               <th scope="col" className="px-2 py-3">Estado</th>
               {(canBuy || canAdjust) && <th scope="col" className="px-2 py-3 text-right">Qué deseas hacer</th>}
@@ -204,18 +203,18 @@ export const ExistenciasTable: React.FC<ExistenciasTableProps> = ({
                   </td>
                   <td className="px-2 py-3 text-slate-600">{ing.proveedorNombre ?? '—'}</td>
                   <td className={`px-2 py-3 text-right font-bold ${ing.stockActualOz < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
-                    {ing.stockActualOz.toFixed(2)} oz
+                    <span className={ing.bajoStock && ing.stockActualOz > 0 ? 'text-amber-700' : undefined}>{ing.stockActualOz.toFixed(2)} {ing.unidadBase ?? 'oz'}</span>
                   </td>
                   <td className={`px-2 py-3 text-right ${ing.stockActualOz < 0 ? 'font-semibold text-rose-600' : 'text-slate-600'}`}>
-                    {ing.stockActualLb.toFixed(2)} lb
+                    {ing.unidadBase === 'ml' ? `${(ing.stockActualOz / 1000).toFixed(2)} l` : `${ing.stockActualLb.toFixed(2)} lb`}
                   </td>
                   <td className="px-2 py-3 text-right text-slate-500">
-                    {ing.stockMinimoOz.toFixed(1)} oz
+                    {ing.stockMinimoOz.toFixed(1)} {ing.unidadBase ?? 'oz'}
                   </td>
                   <td className="px-2 py-3 text-right text-xs text-slate-600">
                     {ing.costoPromedioOz > 0 ? <>
-                      <p className="font-bold text-slate-800">{formatCurrency(ing.costoPromedioOz)}/oz</p>
-                      <p>{formatCurrency(ing.costoPromedioLb)}/lb</p>
+                      <p className="font-bold text-slate-800">{ing.unidadBase === 'ml' ? `${formatCurrency(ing.costoPromedioOz * 1000)}/l` : `${formatCurrency(ing.costoPromedioOz)}/oz`}</p>
+                      {ing.unidadBase !== 'ml' && <p>{formatCurrency(ing.costoPromedioLb)}/lb</p>}
                     </> : <p className="font-semibold text-amber-800">Costo pendiente</p>}
                   </td>
                   <td className="px-2 py-3">
@@ -223,7 +222,7 @@ export const ExistenciasTable: React.FC<ExistenciasTableProps> = ({
                       <div className="space-y-0.5">
                         <Badge variant="danger">Saldo negativo</Badge>
                         <p className="text-[11px] font-bold text-rose-700">
-                          Déficit: {Math.abs(ing.stockActualOz).toFixed(2)} oz ({Math.abs(ing.stockActualLb).toFixed(2)} lb)
+                          Déficit: {Math.abs(ing.stockActualOz).toFixed(2)} {ing.unidadBase ?? 'oz'}
                         </p>
                       </div>
                     ) : ing.stockActualOz === 0 ? (

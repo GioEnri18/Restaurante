@@ -62,7 +62,7 @@ test.describe('Smoke E2E - POS Restaurante Guatemala', () => {
     await expect(
       modalImpresion.getByRole('heading', { name: 'Factura y comanda de cocina' }),
     ).toBeVisible();
-    await expect(modalImpresion.getByText(/[A-Z]-\d{6,}/).first()).toBeVisible();
+    await expect(modalImpresion.getByText(/SAL-\d{6,}-CLI/).first()).toBeVisible();
   });
 
   test('Flujo 2: Pedido en portal público /pedir, seguimiento y verificación en tablero /domicilios', async ({

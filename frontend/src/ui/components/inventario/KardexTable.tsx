@@ -43,14 +43,14 @@ export const KardexTable: React.FC<KardexTableProps> = ({
       <div className="overflow-x-auto">
         <table className="w-full min-w-[780px] text-left text-xs sm:text-sm">
           <caption className="sr-only">
-            Historial de movimientos de inventario (Kardex en onzas)
+            Historial de movimientos de inventario
           </caption>
           <thead>
             <tr className="border-b text-xs uppercase text-slate-500">
               <th scope="col" className="py-3 px-2">Fecha</th>
               <th scope="col" className="py-3 px-2">Ingrediente</th>
               <th scope="col" className="py-3 px-2">Tipo</th>
-              <th scope="col" className="py-3 px-2 text-right">Movimiento (oz)</th>
+              <th scope="col" className="py-3 px-2 text-right">Movimiento</th>
               <th scope="col" className="py-3 px-2 text-right">Anterior → Nuevo</th>
               <th scope="col" className="py-3 px-2">Motivo / Responsable</th>
             </tr>
@@ -97,10 +97,10 @@ export const KardexTable: React.FC<KardexTableProps> = ({
                     }`}
                   >
                     {m.cantidadOz >= 0 ? '+' : ''}
-                    {m.cantidadOz.toFixed(2)} oz
+                    {m.cantidadOz.toFixed(2)} {m.unidadBase ?? 'oz'}
                   </td>
                   <td className="py-2.5 px-2 text-right text-slate-600">
-                    {m.stockAnteriorOz.toFixed(1)} → <strong>{m.stockNuevoOz.toFixed(1)} oz</strong>
+                    {m.stockAnteriorOz.toFixed(1)} → <strong>{m.stockNuevoOz.toFixed(1)} {m.unidadBase ?? 'oz'}</strong>
                   </td>
                   <td className="py-2.5 px-2 text-xs text-slate-600">
                     <p>{m.motivo || '—'}</p>

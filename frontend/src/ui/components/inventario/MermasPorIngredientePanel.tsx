@@ -142,6 +142,7 @@ export const MermasPorIngredientePanel: React.FC = () => {
           <p className="text-[11px] font-bold uppercase text-amber-900">Cantidad total mermada</p>
           <p className="text-xl font-black text-amber-800">
             {resumen.totalOzMermadas.toFixed(1)} oz{' '}
+            {Boolean(resumen.totalMlMermados) && ` · ${resumen.totalMlMermados} ml`}
             <span className="text-xs font-bold text-amber-700">
               ({resumen.totalLbMermadas.toFixed(2)} lb)
             </span>
@@ -280,7 +281,7 @@ export const MermasPorIngredientePanel: React.FC = () => {
             className="min-h-[38px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700"
           >
             <option value="costo">Orden: Mayor pérdida (Q)</option>
-            <option value="cantidad">Orden: Mayor cantidad (oz)</option>
+            <option value="cantidad">Orden: Cantidad por unidad</option>
             <option value="registros">Orden: Más reincidencias</option>
           </select>
 
@@ -303,7 +304,6 @@ export const MermasPorIngredientePanel: React.FC = () => {
 
       {error && <Alert type="error" message={error} />}
 
-      {/* Tabla compacta (10 filas/página) */}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[700px] text-left text-xs">
           <caption className="sr-only">
@@ -339,7 +339,7 @@ export const MermasPorIngredientePanel: React.FC = () => {
                   <td className="px-2 py-2.5">
                     <p className="font-bold text-slate-900">{item.nombre}</p>
                     <p className="text-[11px] text-slate-500">
-                      {item.codigo} · Stock actual: {item.stockActualOz.toFixed(1)} oz
+                      {item.codigo} · Stock actual: {item.stockActualOz.toFixed(1)} {item.unidadBase ?? 'oz'}
                     </p>
                   </td>
                   <td className="px-2 py-2.5 text-center">
@@ -348,9 +348,9 @@ export const MermasPorIngredientePanel: React.FC = () => {
                     </Badge>
                   </td>
                   <td className="px-2 py-2.5 text-right font-bold text-slate-900">
-                    {item.totalOz.toFixed(2)} oz
+                    {item.totalOz.toFixed(2)} {item.unidadBase ?? 'oz'}
                     <span className="block text-[11px] font-normal text-slate-500">
-                      {item.totalLb.toFixed(2)} lb
+                      {item.unidadBase === 'ml' ? `${(item.totalOz / 1000).toFixed(2)} l` : `${item.totalLb.toFixed(2)} lb`}
                     </span>
                   </td>
                   <td className="px-2 py-2.5 text-right font-black text-rose-700">

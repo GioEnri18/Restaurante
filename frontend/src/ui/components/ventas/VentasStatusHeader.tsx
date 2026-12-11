@@ -78,7 +78,7 @@ export const VentasStatusHeader: React.FC<VentasStatusHeaderProps> = ({
               }`}
           >
             <Store className="h-4 w-4" aria-hidden="true" />
-            Mostrador
+            Comer aquí
           </button>
           <button
             type="button"

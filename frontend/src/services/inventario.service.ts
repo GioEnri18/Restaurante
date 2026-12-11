@@ -9,98 +9,8 @@ import {
 } from '../models';
 import { buildQueryString, httpClient } from './httpClient';
 
-export interface MermaPorIngredienteItem {
-  ingredienteId: number;
-  codigo: string;
-  nombre: string;
-  stockActualOz: number;
-  cantidadRegistros: number;
-  totalOz: number;
-  totalLb: number;
-  costoTotal: number;
-  porcentajeCosto: number;
-  motivoPrincipal: string | null;
-  ultimaMerma: string | null;
-}
-
-export interface MermaPorIngredienteResumen {
-  ingredientesConMerma: number;
-  totalRegistros: number;
-  totalOzMermadas: number;
-  totalLbMermadas: number;
-  costoTotalMermas: number;
-}
-
-export interface IngredienteEnNegativoItem extends IngredienteModel {
-  deficitOz: number;
-  deficitLb: number;
-}
-
-export interface ResumenEnNegativo {
-  cantidadIngredientes: number;
-  totalDeficitOz: number;
-  totalDeficitLb: number;
-}
-
-export interface TotalesResumenIngrediente {
-  stockCierreOz: number | null;
-  comprasOz: number;
-  costoCompras: number;
-  consumoOz: number;
-  costoConsumo: number;
-  mermaOz: number;
-  costoMerma: number;
-  ajustesOz: number;
-  reintegrosOz: number;
-  costoReintegros: number;
-  ventasCantidad: number;
-  ventasVinculadas: number;
-  ingresoEstimado: number;
-  costoVendido: number;
-  ventasPendientes: number;
-  ventasSinEstimacion: number;
-  resultadoEstimado: number | null;
-}
-
-export interface ResumenIngrediente {
-  ingrediente: Pick<IngredienteModel, 'id' | 'codigo' | 'nombre' | 'stockActualOz' | 'costoPromedioOz'> & {
-    piezasActualesEstimadas?: number | null;
-  };
-  totales: TotalesResumenIngrediente & { stockInicialOz: number | null };
-  dias: Array<TotalesResumenIngrediente & { fecha: string }>;
-}
-
-export interface BalanceIngrediente {
-  id: number;
-  nombre: string;
-  codigo: string;
-  activo: boolean;
-  stockActualOz: number;
-  piezasActualesEstimadas?: number | null;
-  stockCierreOz: number | null;
-  costoActualLb: number;
-  valorActual: number | null;
-  comprasOz: number;
-  costoCompras: number;
-  costoMedioCompraLb: number | null;
-  primerPrecioLb: number | null;
-  ultimoPrecioLb: number | null;
-  consumoOz: number;
-  costoConsumo: number;
-  reintegroOz: number;
-  mermaOz: number;
-  costoMerma: number;
-}
-
-interface BalanceExistencia {
-  id: number;
-  nombre: string;
-  codigo: string;
-  stockActualOz: number;
-  ozPorUnidad: number | null;
-  cantidadRegistradaOz: number;
-  descontadoOz: number;
-}
+import type { MermaPorIngredienteItem, MermaPorIngredienteResumen, IngredienteEnNegativoItem, ResumenEnNegativo, ResumenIngrediente, BalanceIngrediente, BalanceExistencia } from './inventario-tipos';
+export type * from './inventario-tipos';
 
 export const inventarioService = {
   async balanceExistencias(page: number, search: string, signal: AbortSignal) {
@@ -170,6 +80,7 @@ export const inventarioService = {
       resumen: {
         cantidadIngredientes: Number(res.resumen?.cantidadIngredientes ?? items.length),
         totalDeficitOz: Number(res.resumen?.totalDeficitOz ?? 0),
+        totalDeficitMl: Number(res.resumen?.totalDeficitMl ?? 0),
         totalDeficitLb: Number(res.resumen?.totalDeficitLb ?? 0),
       },
     };
@@ -189,7 +100,9 @@ export const inventarioService = {
     stockInicial?: number;
     unidadStockInicial?: UnidadMedida;
     piezasPorLibra?: number;
+    piezasPorLitro?: number;
     precioPorLb?: number;
+    precioPorLitro?: number;
   }): Promise<IngredienteModel> {
     const res = await httpClient.post<unknown>('/inventario/ingredientes', payload);
     return inventarioAdapter.fromIngredienteJson(res.data);
@@ -198,7 +111,7 @@ export const inventarioService = {
   async ajustarStock(
     ingredienteId: number,
     payload: {
-      tipoAjuste: 'ENTRADA' | 'SALIDA';
+      tipoAjuste: 'ENTRADA' | 'SALIDA' | 'CONTEO';
       cantidad: number;
       unidad: UnidadMedida;
       motivo: string;

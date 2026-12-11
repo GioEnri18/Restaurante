@@ -80,7 +80,6 @@ interface ListadoPedidosApiResponse {
   meta?: PaginationMeta;
 }
 
-/** Construye un TicketImprimibleModel listo para PrintTicketsModal con la sección de entrega */
 export function construirTicketEntregaDesdePedido(
   pedido: PedidoDomicilioModel,
   sucursal: { nombre: string; nit: string; direccion: string; telefono: string | null },
@@ -114,6 +113,7 @@ export function construirTicketEntregaDesdePedido(
     factura: {
       id: pedido.venta?.factura?.id ?? 0,
       numeroCompleto: pedido.venta?.factura?.numeroCompleto ?? pedido.numeroPedido,
+      numeroCopiaCaja: pedido.venta?.factura?.numeroCopiaCaja,
       serie: 'DOM',
       clienteNit: pedido.clienteNit,
       clienteNombre: pedido.clienteNombre,

@@ -20,6 +20,7 @@ interface RawReporteKpisJson {
   insumosConStockSinCosto?: number | string;
   ingredientesEnNegativoCount?: number | string;
   deficitTotalInventarioOz?: number | string;
+  deficitTotalInventarioMl?: number | string;
   deficitTotalInventarioLb?: number | string;
   utilidadBruta?: number | string;
   margenBrutoPct?: number | string;
@@ -70,12 +71,10 @@ interface RawTopProductoJson {
   utilidad?: number | string;
 }
 
-/** Estrecha un valor desconocido a un objeto plano tipado (o vacío si no es objeto). */
 function asRecord<T>(raw: unknown): T {
   return (raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as T;
 }
 
-/** Estrecha un valor desconocido a un arreglo tipado (o vacío si no es arreglo). */
 function asArray<T>(raw: unknown): T[] {
   return Array.isArray(raw) ? (raw as T[]) : [];
 }
@@ -121,6 +120,7 @@ export const reportesAdapter = {
         insumosConStockSinCosto: Number(k.insumosConStockSinCosto ?? 0),
         ingredientesEnNegativoCount: Number(k.ingredientesEnNegativoCount ?? 0),
         deficitTotalInventarioOz: Number(k.deficitTotalInventarioOz ?? 0),
+        ...(k.deficitTotalInventarioMl !== undefined ? { deficitTotalInventarioMl: Number(k.deficitTotalInventarioMl) } : {}),
         deficitTotalInventarioLb: Number(k.deficitTotalInventarioLb ?? 0),
         utilidadBruta: Number(k.utilidadBruta ?? 0),
         margenBrutoPct: Number(k.margenBrutoPct ?? 0),

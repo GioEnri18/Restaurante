@@ -24,7 +24,7 @@ async function resumenIngrediente(sucursalId, ingredienteId, filtros) {
   // sus importes registrados, sin recalcularlos con el costo promedio actual.
   const filas = await sequelize.query(`
     WITH ingrediente AS (
-      SELECT id, codigo, nombre, stock_actual_oz, costo_promedio_oz, oz_por_unidad
+      SELECT id, codigo, nombre, stock_actual_oz, costo_promedio_oz, oz_por_unidad, unidad_base
       FROM ingredientes WHERE id = :ingredienteId AND sucursal_id = :sucursalId
     ), dias AS (
       SELECT generate_series(CAST(:inicio AS date)::timestamp, CAST(:fin AS date)::timestamp, INTERVAL '1 day')::date AS dia
@@ -88,7 +88,7 @@ async function resumenIngrediente(sucursalId, ingredienteId, filtros) {
          ORDER BY m.created_at ASC, m.id ASC LIMIT 1)
       ) AS inicial FROM ingrediente i
     )
-    SELECT i.id, i.codigo, i.nombre, i.stock_actual_oz AS "stockActualOz", i.costo_promedio_oz AS "costoPromedioOz",
+    SELECT i.id, i.codigo, i.nombre, i.unidad_base AS "unidadBase", i.stock_actual_oz AS "stockActualOz", i.costo_promedio_oz AS "costoPromedioOz",
       ROUND(i.stock_actual_oz / i.oz_por_unidad, 2) AS "piezasActualesEstimadas",
       d.dia::text AS fecha, a.inicial AS "stockInicialOz",
       a.inicial + COALESCE(SUM(k.variacion) OVER (ORDER BY d.dia), 0) AS "stockCierreOz",
@@ -130,7 +130,7 @@ async function resumenIngrediente(sucursalId, ingredienteId, filtros) {
   const primera = filas[0];
   return {
     ingrediente: {
-      id: primera.id, codigo: primera.codigo, nombre: primera.nombre,
+      id: primera.id, codigo: primera.codigo, nombre: primera.nombre, unidadBase: primera.unidadBase,
       stockActualOz: Number(primera.stockActualOz), costoPromedioOz: Number(primera.costoPromedioOz),
       piezasActualesEstimadas: primera.piezasActualesEstimadas === null ? null : Number(primera.piezasActualesEstimadas),
     },
@@ -149,15 +149,15 @@ async function balanceIngredientes(sucursalId, filtros) {
   const { page, limit, skip } = parsePagination(filtros.page, 15, 15);
   const [resultado] = await sequelize.query(`
     WITH filtrados AS (
-      SELECT id, codigo, nombre, activo, stock_actual_oz, costo_promedio_oz, oz_por_unidad
+      SELECT id, codigo, nombre, activo, stock_actual_oz, costo_promedio_oz, oz_por_unidad, unidad_base
       FROM ingredientes
       WHERE sucursal_id = :sucursalId AND (nombre ILIKE :busqueda OR codigo ILIKE :busqueda)
     ), pagina AS (
       SELECT * FROM filtrados ORDER BY activo DESC, nombre, id LIMIT :limit OFFSET :skip
     ), compras AS (
       SELECT d.ingrediente_id, SUM(d.cantidad_oz) AS peso, SUM(d.subtotal) AS total,
-        (ARRAY_AGG(d.precio_por_lb ORDER BY c.fecha_compra, d.id))[1] AS primer_precio,
-        (ARRAY_AGG(d.precio_por_lb ORDER BY c.fecha_compra DESC, d.id DESC))[1] AS ultimo_precio
+        (ARRAY_AGG(CASE WHEN i.unidad_base = 'ml' THEN ROUND(d.subtotal * 1000 / NULLIF(d.cantidad_oz, 0), 2) ELSE d.precio_por_lb END ORDER BY c.fecha_compra, d.id))[1] AS primer_precio,
+        (ARRAY_AGG(CASE WHEN i.unidad_base = 'ml' THEN ROUND(d.subtotal * 1000 / NULLIF(d.cantidad_oz, 0), 2) ELSE d.precio_por_lb END ORDER BY c.fecha_compra DESC, d.id DESC))[1] AS ultimo_precio
       FROM compra_detalles d JOIN pagina i ON i.id = d.ingrediente_id
       JOIN compras c ON c.id = d.compra_id AND c.sucursal_id = :sucursalId
       WHERE c.fecha_compra >= :desde AND c.fecha_compra < :hasta
@@ -177,14 +177,14 @@ async function balanceIngredientes(sucursalId, filtros) {
       WHERE m.sucursal_id = :sucursalId AND m.fecha >= :desde AND m.fecha < :hasta
       GROUP BY m.ingrediente_id
     ), balance AS (
-      SELECT i.id, i.codigo, i.nombre, i.activo, i.stock_actual_oz AS "stockActualOz",
+      SELECT i.id, i.codigo, i.nombre, i.activo, i.unidad_base AS "unidadBase", i.stock_actual_oz AS "stockActualOz",
         ROUND(i.stock_actual_oz / i.oz_por_unidad, 2) AS "piezasActualesEstimadas",
-        ROUND(i.costo_promedio_oz * 16, 2) AS "costoActualLb",
+        ROUND(i.costo_promedio_oz * CASE WHEN i.unidad_base = 'ml' THEN 1000 ELSE 16 END, 2) AS "costoActualLb",
         CASE WHEN i.stock_actual_oz >= 0 THEN ROUND(i.stock_actual_oz * i.costo_promedio_oz, 2) END AS "valorActual",
         COALESCE(cierre.stock_nuevo_oz, posterior.stock_anterior_oz,
           CASE WHEN :incluyeHoy THEN i.stock_actual_oz END) AS "stockCierreOz",
         COALESCE(c.peso, 0) AS "comprasOz", COALESCE(c.total, 0) AS "costoCompras",
-        ROUND(c.total * 16 / NULLIF(c.peso, 0), 2) AS "costoMedioCompraLb",
+        ROUND(c.total * CASE WHEN i.unidad_base = 'ml' THEN 1000 ELSE 16 END / NULLIF(c.peso, 0), 2) AS "costoMedioCompraLb",
         c.primer_precio AS "primerPrecioLb", c.ultimo_precio AS "ultimoPrecioLb",
         COALESCE(s.vendido, 0) AS "consumoOz", ROUND(COALESCE(s.costo, 0), 2) AS "costoConsumo",
         COALESCE(s.reintegro, 0) AS "reintegroOz",
@@ -219,15 +219,15 @@ async function balanceExistencias(sucursalId, filtros) {
   const { page, limit, skip } = parsePagination(filtros.page, 15, 15);
   const [resultado] = await sequelize.query(`
     WITH filtrados AS (
-      SELECT id, nombre, codigo, stock_actual_oz, oz_por_unidad
+      SELECT id, nombre, codigo, stock_actual_oz, stock_minimo_oz, oz_por_unidad, unidad_base
       FROM ingredientes
       WHERE sucursal_id = :sucursalId AND activo
         AND (nombre ILIKE :busqueda OR codigo ILIKE :busqueda)
     ), pagina AS (
       SELECT * FROM filtrados ORDER BY nombre, id LIMIT :limit OFFSET :skip
     ), balance AS (
-      SELECT i.id, i.nombre, i.codigo, i.stock_actual_oz AS "stockActualOz", i.oz_por_unidad AS "ozPorUnidad",
-        i.stock_actual_oz + k.descontado AS "cantidadRegistradaOz",
+      SELECT i.id, i.nombre, i.codigo, i.unidad_base AS "unidadBase", i.stock_actual_oz AS "stockActualOz",
+        i.stock_minimo_oz AS "stockMinimoOz", i.oz_por_unidad AS "ozPorUnidad", i.stock_actual_oz + k.descontado AS "cantidadRegistradaOz",
         k.descontado AS "descontadoOz"
       FROM pagina i
       CROSS JOIN LATERAL (

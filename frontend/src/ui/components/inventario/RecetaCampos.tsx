@@ -25,12 +25,11 @@ export function RecetaCampos({ ingredientes, lineas, onChange }: Props) {
   return (
     <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3">
       <legend className="px-1 text-sm font-bold">Receta por porción</legend>
-      <p className="text-xs text-slate-600">
-        Al confirmar una venta se descuenta la cantidad indicada por cada unidad vendida.
-      </p>
+      <p className="text-xs text-slate-600">Al vender se descuenta esta cantidad por cada porción.</p>
       {lineas.map((linea) => {
         const ingrediente = ingredientes.find((item) => item.id === linea.ingredienteId);
-        const nombre = ingrediente?.nombre ?? `Ingrediente #${linea.ingredienteId}`;
+        const medida = ingrediente?.unidadBase === 'ml' ? 'Mililitros' : 'Onzas';
+        const nombre = ingrediente?.nombre ?? String(linea.ingredienteId);
         return (
           <div key={linea.ingredienteId} className="flex flex-wrap items-center gap-2">
             <span className="flex-1 text-sm">
@@ -41,11 +40,11 @@ export function RecetaCampos({ ingredientes, lineas, onChange }: Props) {
                 onChange={(event) => onChange(lineas.map((item) => item.ingredienteId === linea.ingredienteId
                   ? { ...item, porPiezas: event.target.value === 'piezas', cantidad: '' } : item))}
                 className="min-h-11 rounded-xl border border-slate-300 px-2 text-sm">
-                <option value="oz">Onzas</option>
+                <option value="oz">{medida}</option>
                 <option value="piezas">Piezas</option>
               </select>
             )}
-            <Field label={`${linea.porPiezas ? 'Piezas' : 'Onzas'} de ${nombre}`} srOnlyLabel required>
+            <Field label={`${linea.porPiezas ? 'Piezas' : medida} de ${nombre}`} srOnlyLabel required>
               <input
                 type="number"
                 min={linea.porPiezas ? 1 : 0.0001}

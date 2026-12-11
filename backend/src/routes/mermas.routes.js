@@ -18,7 +18,7 @@ const registrarMermaSchema = z.object({
     ingredienteId: idPositivo,
     cantidad: cantidadMovimiento,
     idempotencyKey: z.uuid().optional(),
-    unidad: z.enum(['lb', 'oz']).default('oz'),
+    unidad: z.enum(['lb', 'oz', 'l', 'ml']).default('oz'),
     motivo: z.enum(['VENCIMIENTO', 'DANO', 'ERROR_PREPARACION', 'ACCIDENTE', 'OTRO']),
     observacion: z.string().trim().max(300).optional(),
     fecha: z.union([fechaStr, z.iso.datetime({ offset: true })]).optional(),

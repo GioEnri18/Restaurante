@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { Op, QueryTypes, col, fn } = require('sequelize');
+const { Op, QueryTypes, col, fn, literal } = require('sequelize');
 const { ACCIONES_AUDITORIA, CODIGOS_MOTIVO_AUDITORIA } = require('../config/constants');
 const { getPgErrorCode, sequelize, withTransaction } = require('../config/database');
 const {
@@ -29,7 +29,7 @@ const { exigirTurnoVigente } = require('../shared/utils/cajaVigencia');
 const { cantidadRecetaOz } = require('../shared/utils/receta');
 
 const detalleMerma = [
-    { model: Ingrediente, as: 'ingrediente', attributes: ['id', 'codigo', 'nombre'] },
+    { model: Ingrediente, as: 'ingrediente', attributes: ['id', 'codigo', 'nombre', 'unidadBase'] },
     { model: Usuario, as: 'usuario', attributes: ['id', 'nombreCompleto'] },
 ];
 
@@ -69,16 +69,14 @@ class MermasService {
                 order: [['fecha', 'DESC'], ['id', 'DESC']],
                 offset: skip,
                 limit,
-                include: [
-                    { model: Ingrediente, as: 'ingrediente', attributes: ['id', 'codigo', 'nombre'] },
-                    { model: Usuario, as: 'usuario', attributes: ['id', 'nombreCompleto'] },
-                ],
+                include: detalleMerma,
             }),
             Merma.findOne({
                 where: where,
                 attributes: [
                     [fn('COALESCE', fn('SUM', col('costo_estimado')), 0), 'costoTotalMermas'],
-                    [fn('COALESCE', fn('SUM', col('cantidad_oz')), 0), 'totalOzMermadas'],
+                    [literal("COALESCE(SUM(cantidad_oz) FILTER (WHERE unidad_original IN ('lb', 'oz')), 0)"), 'totalOzMermadas'],
+                    [literal("COALESCE(SUM(cantidad_oz) FILTER (WHERE unidad_original IN ('l', 'ml')), 0)"), 'totalMlMermados'],
                 ],
                 raw: true,
             }),
@@ -91,6 +89,7 @@ class MermasService {
                 costoTotalMermas: round2(costoTotalMermas),
                 totalOzMermadas: round4(totalOzMermadas),
                 totalLbMermadas: UnitConversionService.ozToLb(totalOzMermadas),
+                totalMlMermados: round4(Number(agregado?.totalMlMermados ?? 0)),
             },
             meta: buildPaginationMeta(count, page, limit),
         };
@@ -100,7 +99,6 @@ class MermasService {
      * en onzas y genera tanto un movimiento SALIDA_MERMA en Kardex como su registro en auditoría.
      */
     static async registrar(user, input, clientMeta) {
-        const cantidadOz = UnitConversionService.toMovimientoOz(input.cantidad, input.unidad, true);
         const fecha = input.fecha ? toDateTimeInZone(input.fecha).toJSDate() : new Date();
         if (!Number.isFinite(fecha.valueOf()) || fecha.valueOf() > Date.now() + 60000) {
             throw new BadRequestError('La fecha de la merma debe ser válida y no puede ser futura');
@@ -151,9 +149,11 @@ class MermasService {
             }
             const concurrente = await buscarPrevia(tx);
             if (concurrente) return concurrente;
+            const base = UnitConversionService.unidadBasePara(ingrediente.unidadBase);
+            const cantidadOz = UnitConversionService.toMovimientoOz(input.cantidad, input.unidad, true, base);
             const stockAnteriorOz = Number(ingrediente.stockActualOz);
             if (cantidadOz > stockAnteriorOz) {
-                throw new BadRequestError(`La merma (${cantidadOz} oz) supera las existencias actuales (${stockAnteriorOz} oz)`);
+                throw new BadRequestError(`La merma (${cantidadOz} ${base}) supera las existencias actuales (${stockAnteriorOz} ${base})`);
             }
             const stockNuevoOz = round4(stockAnteriorOz - cantidadOz);
             const costoUnitarioOz = Number(ingrediente.costoPromedioOz);
@@ -300,7 +300,7 @@ class MermasService {
         }
 
         const filasBloqueadas = await sequelize.query(
-            `SELECT id, nombre, stock_actual_oz, costo_promedio_oz
+            `SELECT id, nombre, stock_actual_oz, costo_promedio_oz, unidad_base
              FROM ingredientes
              WHERE id IN (:ids) AND sucursal_id = :sucursalId
              ORDER BY id ASC
@@ -346,7 +346,7 @@ class MermasService {
                     usuarioId: user.id,
                     pedidoDomicilioId: pedido.id,
                     cantidadOriginal: requeridoOz,
-                    unidadOriginal: UnidadMedida.oz,
+                    unidadOriginal: fila.unidad_base === 'ml' ? 'ml' : UnidadMedida.oz,
                     cantidadOz: requeridoOz,
                     costoEstimado,
                     motivo: MotivoMerma.OTRO,
@@ -417,10 +417,6 @@ class MermasService {
         return { cantidadMermas, costoTotalMermas };
     }
 
-    /**
-     * Resumen compacto y auditable de mermas acumuladas por ingrediente en el período indicado.
-     * Se calcula en PostgreSQL (sin N+1) y devuelve paginación acotada (default 10 por página).
-     */
     static async resumenPorIngrediente(sucursalId, query = {}) {
         const { page, limit, skip } = parsePagination(query.page, query.limit, 10, 25);
         const clauses = ['m."sucursal_id" = :sucursalId'];
@@ -456,7 +452,8 @@ class MermasService {
                 `SELECT
                    COUNT(DISTINCT m."ingrediente_id")::int AS "ingredientesConMerma",
                    COUNT(m."id")::int AS "totalRegistros",
-                   COALESCE(SUM(m."cantidad_oz"), 0) AS "totalOzMermadas",
+                   COALESCE(SUM(m."cantidad_oz") FILTER (WHERE i.unidad_base <> 'ml'), 0) AS "totalOzMermadas",
+                   COALESCE(SUM(m."cantidad_oz") FILTER (WHERE i.unidad_base = 'ml'), 0) AS "totalMlMermados",
                    COALESCE(SUM(m."costo_estimado"), 0) AS "costoTotalMermas"
                  FROM "mermas" m
                  JOIN "ingredientes" i ON i."id" = m."ingrediente_id"
@@ -469,6 +466,7 @@ class MermasService {
                    i."codigo",
                    i."nombre",
                    i."stock_actual_oz" AS "stockActualOz",
+                   i.unidad_base AS "unidadBase",
                    COUNT(m."id")::int AS "cantidadRegistros",
                    COALESCE(SUM(m."cantidad_oz"), 0) AS "totalOz",
                    COALESCE(SUM(m."costo_estimado"), 0) AS "costoTotal",
@@ -497,6 +495,7 @@ class MermasService {
                     codigo: f.codigo,
                     nombre: f.nombre,
                     stockActualOz: round4(Number(f.stockActualOz ?? 0)),
+                    unidadBase: f.unidadBase,
                     cantidadRegistros: Number(f.cantidadRegistros ?? 0),
                     totalOz,
                     totalLb: UnitConversionService.ozToLb(totalOz),
@@ -511,6 +510,7 @@ class MermasService {
                 totalRegistros: Number(totalesRow?.totalRegistros ?? 0),
                 totalOzMermadas,
                 totalLbMermadas: UnitConversionService.ozToLb(totalOzMermadas),
+                totalMlMermados: round4(Number(totalesRow?.totalMlMermados ?? 0)),
                 costoTotalMermas,
             },
             meta: buildPaginationMeta(totalIngredientes, page, limit),

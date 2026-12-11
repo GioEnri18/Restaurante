@@ -10,14 +10,16 @@ import { Pagination } from '../common/Pagination';
 const peso = new Intl.NumberFormat('es-GT', { maximumFractionDigits: 4 });
 const piezas = new Intl.NumberFormat('es-GT', { maximumFractionDigits: 2 });
 
-function CantidadInventario({ oz, ozPorUnidad }: { oz: number; ozPorUnidad: number | null }) {
+function CantidadInventario({ oz, ozPorUnidad, unidad = 'oz', minimo }: { oz: number; ozPorUnidad: number | null; unidad?: string; minimo?: number }) {
+  const estado = minimo === undefined ? null : oz < 0 ? 'Saldo negativo' : oz === 0 ? 'Sin existencia' : oz <= minimo ? 'Stock bajo' : null;
   return (
-    <td className="whitespace-nowrap">
-      <strong>{peso.format(oz)} oz</strong>
+    <td className={`whitespace-nowrap ${estado ? oz <= 0 ? 'text-rose-700' : 'text-amber-700' : ''}`}>
+      <strong>{peso.format(oz)} {unidad}</strong>
       <div className="text-xs text-slate-600">
-        {peso.format(oz / env.OZ_PER_LB)} lb
+        {unidad === 'ml' ? `${peso.format(oz / 1000)} l` : `${peso.format(oz / env.OZ_PER_LB)} lb`}
         {ozPorUnidad && ozPorUnidad > 0 ? ` · ${piezas.format(oz / ozPorUnidad)} piezas aprox.` : ''}
       </div>
+      {estado && <div className="text-xs font-semibold">{estado}</div>}
     </td>
   );
 }
@@ -48,10 +50,7 @@ export function BalanceProductosPanel() {
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="text-lg font-extrabold text-slate-900">Balance por producto</h2>
-      <p className="text-sm text-slate-600">
-        Producto físico es la cantidad registrada antes de salidas. Diferencia suma ventas, mermas y ajustes de salida,
-        menos lo reintegrado por anulaciones.
-      </p>
+      <p className="text-sm text-slate-600">Producto físico muestra la cantidad antes de salidas. Diferencia suma las salidas menos los reintegros. Registra el conteo real en Existencias.</p>
       <label className="relative block max-w-lg">
         <span className="sr-only">Buscar producto</span>
         <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3 text-slate-500" />
@@ -77,9 +76,9 @@ export function BalanceProductosPanel() {
                       <th scope="row" className="font-bold text-slate-900">{producto.nombre}
                         <span className="block text-xs font-normal text-slate-500">{producto.codigo}</span>
                       </th>
-                      <CantidadInventario oz={producto.stockActualOz} ozPorUnidad={producto.ozPorUnidad} />
-                      <CantidadInventario oz={producto.cantidadRegistradaOz} ozPorUnidad={producto.ozPorUnidad} />
-                      <CantidadInventario oz={producto.descontadoOz} ozPorUnidad={producto.ozPorUnidad} />
+                      <CantidadInventario oz={producto.stockActualOz} ozPorUnidad={producto.ozPorUnidad} unidad={producto.unidadBase} minimo={producto.stockMinimoOz ?? 0} />
+                      <CantidadInventario oz={producto.cantidadRegistradaOz} ozPorUnidad={producto.ozPorUnidad} unidad={producto.unidadBase} />
+                      <CantidadInventario oz={producto.descontadoOz} ozPorUnidad={producto.ozPorUnidad} unidad={producto.unidadBase} />
                     </tr>
                 ))}
               </tbody>

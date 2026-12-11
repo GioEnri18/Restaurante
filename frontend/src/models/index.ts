@@ -55,6 +55,7 @@ export interface RecetaItemModel {
   ingredienteNombre: string;
   cantidadOz: number;
   cantidadUnidades?: number | null;
+  unidadBase?: 'oz' | 'ml';
   stockActualOz: number;
 }
 
@@ -205,6 +206,7 @@ export interface TicketImprimibleModel {
   factura: {
     id: number;
     numeroCompleto: string;
+    numeroCopiaCaja?: string | null;
     serie: string;
     clienteNit: string;
     clienteNombre: string;
@@ -296,97 +298,7 @@ export interface FacturaDetalleModel extends TicketImprimibleModel {
   anuladaPorNombre: string | null;
 }
 
-// --- INVENTARIO ---
-export type UnidadMedida = 'lb' | 'oz';
-
-export interface ProveedorModel {
-  id: number;
-  nombre: string;
-  nit: string | null;
-  telefono: string | null;
-  email: string | null;
-  contacto: string | null;
-  ingredientesCount: number;
-  comprasCount: number;
-}
-
-export interface IngredienteModel {
-  id: number;
-  codigo: string;
-  nombre: string;
-  proveedorId: number | null;
-  proveedorNombre: string | null;
-  stockActualOz: number;
-  stockActualLb: number;
-  stockMinimoOz: number;
-  stockMinimoLb: number;
-  costoPromedioOz: number;
-  ozPorUnidad?: number | null;
-  costoPromedioLb: number;
-  bajoStock: boolean;
-}
-
-export interface CompraModel {
-  id: number;
-  numeroDocumento: string | null;
-  proveedorNombre: string;
-  usuarioNombre: string;
-  total: number;
-  observaciones: string | null;
-  fechaCompra: string;
-  detalles: Array<{
-    ingredienteNombre: string;
-    cantidadLb: number;
-    cantidadOz: number;
-    cantidadUnidades?: number | null;
-    precioPorLb: number;
-    costoPorOz: number;
-    subtotal: number;
-  }>;
-}
-
-export interface InventarioMovimientoModel {
-  id: number;
-  ingredienteNombre: string;
-  ingredienteCodigo: string;
-  usuarioNombre: string;
-  tipo: string;
-  cantidadOz: number;
-  cantidadLb: number;
-  stockAnteriorOz: number;
-  stockNuevoOz: number;
-  costoUnitarioOz: number;
-  motivo: string | null;
-  createdAt: string;
-}
-
-// --- MERMAS ---
-export type MotivoMerma = 'VENCIMIENTO' | 'DANO' | 'ERROR_PREPARACION' | 'ACCIDENTE' | 'OTRO';
-
-export interface MermaModel {
-  id: number;
-  ingredienteId: number;
-  ingredienteNombre: string;
-  ingredienteCodigo: string;
-  usuarioNombre: string;
-  cantidadOriginal: number;
-  unidadOriginal: UnidadMedida;
-  cantidadOz: number;
-  costoEstimado: number;
-  motivo: MotivoMerma;
-  observacion: string | null;
-  fecha: string;
-}
-
-export interface MermasListadoModel {
-  items: MermaModel[];
-  resumen: {
-    costoTotalMermas: number;
-    totalOzMermadas: number;
-    totalLbMermadas: number;
-  };
-  meta: PaginationMeta;
-}
+export type * from './inventario';
 
 // --- CAJA ---
 export interface CajaMovimientoModel {
@@ -454,6 +366,7 @@ export interface ReporteResumenModel {
     insumosConStockSinCosto: number;
     ingredientesEnNegativoCount: number;
     deficitTotalInventarioOz: number;
+    deficitTotalInventarioMl?: number;
     deficitTotalInventarioLb: number;
     utilidadBruta: number;
     margenBrutoPct: number;
@@ -793,6 +706,7 @@ export interface PedidoDomicilioModel {
     factura: {
       id: number;
       numeroCompleto: string;
+      numeroCopiaCaja?: string | null;
       estado: string;
       total: number;
       costoEnvio: number;

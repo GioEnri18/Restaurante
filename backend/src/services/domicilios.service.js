@@ -1,7 +1,8 @@
 const { createHash } = require('node:crypto');
-const { Op, QueryTypes } = require('sequelize');
+const { Op, literal } = require('sequelize');
 const { ACCIONES_AUDITORIA, CODIGOS_MOTIVO_AUDITORIA } = require('../config/constants');
 const { getPgErrorCode, sequelize, withTransaction } = require('../config/database');
+const { reservarFolioServicio } = require('../shared/services/folios-servicio.service');
 const {
   CajaMovimiento,
   CajaSesion,
@@ -90,7 +91,7 @@ const INCLUDE_PEDIDO_LISTA = [
       {
         model: Factura,
         as: 'factura',
-        attributes: ['id', 'numeroCompleto', 'estado', 'total', 'costoEnvio', 'createdAt'],
+        attributes: ['id', 'numeroCompleto', 'numeroCopiaCaja', 'estado', 'total', 'costoEnvio', 'createdAt'],
       },
     ],
   },
@@ -139,6 +140,7 @@ async function facturarPedido(tx, user, pedido, comandaExistente, pago, clientMe
     ...opciones,
     costoEnvio: esParaLlevar ? 0 : Number(pedido.costoEnvio),
     pedidoDomicilioId: pedido.id,
+    folioServicio: pedido.numeroPedido,
     comandaExistente,
     zonaEntregaNombre: esParaLlevar ? null : pedido.zonaNombreSnapshot,
     direccionEntrega: esParaLlevar ? null : pedido.direccionSnapshot,
@@ -272,6 +274,7 @@ function formatearPedido(pedido, user, incluirHistorial = false) {
             ? {
                 id: plain.venta.factura.id,
                 numeroCompleto: plain.venta.factura.numeroCompleto,
+                numeroCopiaCaja: plain.venta.factura.numeroCopiaCaja,
                 estado: plain.venta.factura.estado,
                 total: round2(Number(plain.venta.factura.total)),
                 costoEnvio: round2(Number(plain.venta.factura.costoEnvio ?? 0)),
@@ -605,27 +608,20 @@ class DomiciliosService {
         limit,
         include: INCLUDE_PEDIDO_LISTA,
       }),
-      sequelize.query(
-        `SELECT
-           "estado",
-           COUNT(*)::int AS "cantidad",
-           COUNT(*) FILTER (
-             WHERE "modalidad_pago" = 'CONTRA_ENTREGA'
-               AND "estado" = 'ENTREGADO'
-               AND "liquidado_en" IS NULL
-           )::int AS "pendientes_liquidar"
-         FROM "pedidos_domicilio"
-         WHERE "sucursal_id" = :sucursalId
-           ${restringidoAPropios ? 'AND "repartidor_id" = :repartidorId AND "asignado_en" BETWEEN :asignadosDesde AND :asignadosHasta' : ''}
-         GROUP BY "estado"`,
-        {
-          replacements: {
-            sucursalId,
-            ...(restringidoAPropios ? { repartidorId: user.id, asignadosDesde, asignadosHasta } : {}),
-          },
-          type: QueryTypes.SELECT,
+      PedidoDomicilio.findAll({
+        attributes: [
+          'estado',
+          [literal('COUNT(*)::int'), 'cantidad'],
+          [literal(`COUNT(*) FILTER (WHERE modalidad_pago = 'CONTRA_ENTREGA'
+            AND estado = 'ENTREGADO' AND liquidado_en IS NULL)::int`), 'pendientes_liquidar'],
+        ],
+        where: {
+          sucursalId,
+          ...(restringidoAPropios ? { repartidorId: where.repartidorId, asignadoEn: where.asignadoEn } : {}),
         },
-      ),
+        group: ['estado'],
+        raw: true,
+      }),
     ]);
 
     const conteoPorEstado = Object.fromEntries(
@@ -787,19 +783,15 @@ class DomiciliosService {
           input,
         );
 
-        // 4. Correlativo atómico de pedido a domicilio por sucursal
-        const [corrPedido] = await sequelize.query(
-          `UPDATE "sucursales"
-           SET "correlativo_domicilio" = "correlativo_domicilio" + 1
-           WHERE "id" = :sucursalId
-           RETURNING "correlativo_domicilio" AS "correlativo"`,
-          {
-            replacements: { sucursalId: user.sucursalId },
-            type: QueryTypes.SELECT,
-            transaction: tx,
-          },
-        );
-        const numeroPedido = `DOM-${String(corrPedido.correlativo).padStart(6, '0')}`;
+        // El prepago respeta el orden caja -> correlativo -> ingredientes del checkout.
+        if (input.modalidadPago === ModalidadPagoDomicilio.PREPAGADO) {
+          const caja = await CajaSesion.findOne({
+            where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA }, lock: tx.LOCK.UPDATE, transaction: tx,
+          });
+          if (!caja) throw new BadRequestError('Abre una sesión de caja antes de cobrar el pedido.');
+          exigirTurnoVigente(caja);
+        }
+        const numeroPedido = await reservarFolioServicio(user.sucursalId, TipoServicio.DELIVERY, tx);
         const metodoPagoEsperado = input.metodoPago ?? MetodoPago.EFECTIVO;
         const correlacionId = AuditService.crearCorrelacionId();
 
@@ -893,6 +885,7 @@ class DomiciliosService {
               huella,
               costoEnvio,
               pedidoDomicilioId: pedido.id,
+              folioServicio: numeroPedido,
               zonaEntregaNombre: zona.nombre,
               direccionEntrega: direccion.direccion,
               referenciaEntrega: direccion.referencia ?? null,
@@ -908,24 +901,12 @@ class DomiciliosService {
             sucursal: checkoutRes.sucursal,
           };
         } else {
-          const [corrComanda] = await sequelize.query(
-            `UPDATE "sucursales"
-             SET "correlativo_comanda" = "correlativo_comanda" + 1
-             WHERE "id" = :sucursalId
-             RETURNING "correlativo_comanda" AS "correlativo"`,
-            {
-              replacements: { sucursalId: user.sucursalId },
-              type: QueryTypes.SELECT,
-              transaction: tx,
-            },
-          );
-          const numeroComanda = `CMD-${String(corrComanda.correlativo).padStart(5, '0')}`;
           await Comanda.create(
             {
               sucursalId: user.sucursalId,
               ventaId: null,
               pedidoDomicilioId: pedido.id,
-              numeroComanda,
+              numeroComanda: `${numeroPedido}-COC`,
               tipoServicio: TipoServicio.DELIVERY,
               mesaNumero: null,
               nombreTurno: `${numeroPedido} · ${cliente.nombre}`.slice(0, 80),
@@ -1344,24 +1325,12 @@ class DomiciliosService {
         estadoNuevo === EstadoPedidoDomicilio.EN_PREPARACION
         && !pedido.comanda
       ) {
-        const [corrComanda] = await sequelize.query(
-          `UPDATE "sucursales"
-           SET "correlativo_comanda" = "correlativo_comanda" + 1
-           WHERE "id" = :sucursalId
-           RETURNING "correlativo_comanda" AS "correlativo"`,
-          {
-            replacements: { sucursalId: user.sucursalId },
-            type: QueryTypes.SELECT,
-            transaction: tx,
-          },
-        );
-        const numeroComanda = `CMD-${String(corrComanda.correlativo).padStart(5, '0')}`;
         await Comanda.create(
           {
             sucursalId: user.sucursalId,
             ventaId: pedido.ventaId ?? null,
             pedidoDomicilioId: pedido.id,
-            numeroComanda,
+            numeroComanda: `${pedido.numeroPedido}-COC`,
             tipoServicio: pedido.tipoEntrega === 'LLEVAR' ? TipoServicio.LLEVAR : TipoServicio.DELIVERY,
             mesaNumero: null,
             nombreTurno: `${pedido.numeroPedido} · ${pedido.clienteNombreSnapshot}`.slice(0, 80),

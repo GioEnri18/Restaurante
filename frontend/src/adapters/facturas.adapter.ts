@@ -63,6 +63,7 @@ interface RawFacturaJson {
   id?: number | string;
   ventaId?: number | string;
   numeroCompleto?: string;
+  numeroCopiaCaja?: string | null;
   serie?: string;
   clienteNit?: string;
   clienteNombre?: string;
@@ -84,12 +85,10 @@ interface RawFacturaJson {
   anuladaPor?: RawFacturaUsuarioRefJson | null;
 }
 
-/** Estrecha un valor desconocido a un objeto plano tipado (o vacío si no es objeto). */
 function asRecord<T>(raw: unknown): T {
   return (raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as T;
 }
 
-/** Estrecha un valor desconocido a un arreglo tipado (o vacío si no es arreglo). */
 function asArray<T>(raw: unknown): T[] {
   return Array.isArray(raw) ? (raw as T[]) : [];
 }
@@ -169,6 +168,7 @@ export const facturasAdapter = {
       factura: {
         id: Number(data.id),
         numeroCompleto: String(data.numeroCompleto ?? ''),
+        numeroCopiaCaja: data.numeroCopiaCaja ?? null,
         serie: String(data.serie ?? 'A'),
         clienteNit: String(data.clienteNit ?? 'CF'),
         clienteNombre: String(data.clienteNombre ?? 'Consumidor Final'),

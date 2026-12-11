@@ -23,8 +23,6 @@ const { MAX_RANGO_DIAS } = require('../shared/validators/common.validators');
 const aTextoUtc = (fecha) => fecha.toISOString().replace('T', ' ').replace('Z', '');
 function parseDateRange(fechaDesde, fechaHasta) {
     const rango = parseDateRangeInTimezone(fechaDesde, fechaHasta, 30);
-    // El validador HTTP solo puede comparar cuando llegan ambas fechas. Aquí se valida el rango
-    // EFECTIVO, ya con el valor por defecto aplicado (ej. solo fechaHasta=2030-01-01).
     if (rango.desde > rango.hasta) {
         throw new BadRequestError('fechaDesde no puede ser posterior a fechaHasta');
     }
@@ -306,7 +304,8 @@ class ReportesService {
                     COALESCE(SUM(stock_actual_oz * costo_promedio_oz) FILTER (WHERE stock_actual_oz > 0), 0) AS valor,
                     COUNT(*) FILTER (WHERE stock_actual_oz > 0 AND costo_promedio_oz <= 0) AS "sinCosto",
                     COUNT(*) FILTER (WHERE activo = true AND stock_actual_oz < 0) AS "enNegativoCount",
-                    COALESCE(SUM(ABS(stock_actual_oz)) FILTER (WHERE activo = true AND stock_actual_oz < 0), 0) AS "deficitTotalOz"
+                    COALESCE(SUM(ABS(stock_actual_oz)) FILTER (WHERE activo AND stock_actual_oz < 0 AND unidad_base <> 'ml'), 0) AS "deficitTotalOz",
+                    COALESCE(SUM(ABS(stock_actual_oz)) FILTER (WHERE activo AND stock_actual_oz < 0 AND unidad_base = 'ml'), 0) AS "deficitTotalMl"
                 FROM ingredientes
                 WHERE sucursal_id = :sucursalId`, { sucursalId }),
         ]);
@@ -350,6 +349,7 @@ class ReportesService {
                 ingredientesEnNegativoCount: Number(inventario.enNegativoCount ?? 0),
                 deficitTotalInventarioOz: round4(Number(inventario.deficitTotalOz ?? 0)),
                 deficitTotalInventarioLb: UnitConversionService.ozToLb(Number(inventario.deficitTotalOz ?? 0)),
+                deficitTotalInventarioMl: round4(Number(inventario.deficitTotalMl ?? 0)),
                 utilidadBruta,
                 margenBrutoPct,
                 ticketPromedio,
