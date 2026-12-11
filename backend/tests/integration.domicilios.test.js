@@ -1741,6 +1741,105 @@ describe('Módulo de Servicio a Domicilio (PostgreSQL + API HTTP)', () => {
     assert.equal(cierreF5.diferencia, 0);
   });
 
+  it('cuadra un turno con dos cajeros, pedido web, reimpresión, merma y cierre', async () => {
+    env.ENABLE_DELIVERY = true;
+    env.ENABLE_PUBLIC_ORDERS = true;
+    const recargo = await api('PUT', '/domicilios/recargo', admin.jwt, {
+      activo: false, tipo: 'PORCENTAJE', valor: 0, redondeoA: 0.5, aplicaAMenusEspeciales: true,
+    });
+    assert.equal(recargo.status, 200, recargo.body?.error?.message);
+    const cajero2 = await crearUsuario('caj2', { id: cajero.actor.rolId, codigo: 'CAJERO' });
+    const apertura = await api('POST', '/caja/abrir', cajero.jwt, { montoInicial: 200 });
+    assert.equal(apertura.status, 201, apertura.body?.error?.message);
+    const cajaId = apertura.body.data.id;
+    const ingredienteTurno = await Ingrediente.create({
+      sucursalId: sucursal.id, codigo: 'TURNO-QA', nombre: 'Ingrediente turno QA',
+      stockActualOz: 100, costoPromedioOz: 2,
+    });
+    const platoTurno = await Platillo.create({
+      sucursalId: sucursal.id, categoriaId: categoria.id, sku: 'TURNO-QA',
+      nombre: 'Platillo turno QA', precioVenta: 75, activo: true, disponible: true,
+    });
+    await RecetaIngrediente.create({ platilloId: platoTurno.id, ingredienteId: ingredienteTurno.id, cantidadOz: 8 });
+    const items = [{ platilloId: platoTurno.id, cantidad: 1 }];
+    const efectivo = { idempotencyKey: crypto.randomUUID(), items, metodoPago: 'EFECTIVO', montoRecibido: 100 };
+    const tarjeta = {
+      idempotencyKey: crypto.randomUUID(), items, tipoServicio: 'LLEVAR',
+      metodoPago: 'TARJETA', referenciaPago: 'QA-TURNO-001',
+    };
+    const [cobro, reintento, cobroTarjeta] = await Promise.all([
+      api('POST', '/ventas/confirmar', cajero.jwt, efectivo),
+      api('POST', '/ventas/confirmar', cajero.jwt, efectivo),
+      api('POST', '/ventas/confirmar', cajero2.jwt, tarjeta),
+    ]);
+    for (const respuesta of [cobro, reintento, cobroTarjeta]) {
+      assert.equal(respuesta.status, 201, respuesta.body?.error?.message);
+    }
+    const ventaEfectivo = cobro.body.data;
+    const ventaTarjeta = cobroTarjeta.body.data;
+    assert.equal(ventaEfectivo.venta.id, reintento.body.data.venta.id);
+    assert.equal(Number(ventaEfectivo.venta.cambio), 25);
+    assert.match(ventaEfectivo.factura.numeroCompleto, /^SAL-\d+-CLI$/);
+    assert.match(ventaTarjeta.factura.numeroCompleto, /^LLV-\d+-CLI$/);
+
+    const web = await api('POST', '/public/pedidos', null, {
+      idempotencyKey: crypto.randomUUID(), codigoSucursal: sucursal.codigo, tipoEntrega: 'DELIVERY',
+      zonaEntregaId: zonaActiva.id, direccion: 'Dirección de prueba para el turno',
+      cliente: { nombre: 'Cliente turno QA', telefono: '55220131', telefonoReferencia: '55220132' },
+      formIniciadoEn: Date.now() - 10_000, items,
+    });
+    assert.equal(web.status, 201, web.body?.error?.message);
+    const { numeroPedido, total } = web.body.data;
+    assert.equal(total, 90);
+    const pedido = await PedidoDomicilio.findOne({ where: { sucursalId: sucursal.id, numeroPedido } });
+    assert.ok(pedido, 'El pedido web debe existir en la misma sucursal');
+    const rutaPedido = `/domicilios/pedidos/${pedido.id}`;
+    const preparado = await api('PATCH', `${rutaPedido}/estado`, cajero.jwt, { estadoNuevo: 'EN_PREPARACION' });
+    assert.equal(preparado.status, 200, preparado.body?.error?.message);
+    assert.equal((await api('PATCH', `${rutaPedido}/estado`, chef.jwt, { estadoNuevo: 'LISTO' })).status, 200);
+    assert.equal((await api('POST', `${rutaPedido}/tomar`, repartidor1.jwt)).status, 200);
+    assert.equal((await api('PATCH', `${rutaPedido}/estado`, repartidor1.jwt, { estadoNuevo: 'ENTREGADO' })).status, 200);
+    const pagoPedido = { idempotencyKey: crypto.randomUUID(), metodoPago: 'EFECTIVO', montoRecibidoRepartidor: total };
+    assert.equal((await api('POST', `${rutaPedido}/liquidar`, cajero2.jwt, pagoPedido)).status, 409);
+    assert.equal((await api('POST', `${rutaPedido}/confirmar-cobro`, repartidor1.jwt)).status, 200);
+    const liquidado = await api('POST', `${rutaPedido}/liquidar`, cajero2.jwt, pagoPedido);
+    assert.equal(liquidado.status, 200, liquidado.body?.error?.message);
+    assert.equal(liquidado.body.data.diferenciaLiquidacion, 0);
+    assert.equal((await api('POST', `${rutaPedido}/liquidar`, cajero2.jwt, pagoPedido)).status, 200);
+
+    for (const { factura, folio } of [
+      { factura: ventaEfectivo.factura, folio: ventaEfectivo.factura.numeroCompleto.slice(0, -4) },
+      { factura: ventaTarjeta.factura, folio: ventaTarjeta.factura.numeroCompleto.slice(0, -4) },
+      { factura: liquidado.body.data.pedido.venta.factura, folio: numeroPedido },
+    ]) {
+      const ruta = `/facturas/${factura.id}/reimprimir`;
+      assert.equal((await api('POST', ruta, repartidor1.jwt, { documento: 'FACTURA' })).status, 403);
+      const reimpresion = await api('POST', ruta, cajero2.jwt, { documento: 'FACTURA' });
+      assert.equal(reimpresion.status, 200, reimpresion.body?.error?.message);
+      const copia = reimpresion.body.data;
+      assert.equal(copia.numeroCompleto, `${folio}-CLI`);
+      assert.equal(copia.numeroCopiaCaja, `${folio}-CAJ`);
+      assert.equal(copia.venta.comanda.numeroComanda, `${folio}-COC`);
+    }
+    assert.equal(await Venta.count({ where: { cajaSesionId: cajaId } }), 3);
+
+    const merma = await api('POST', '/mermas', cajero.jwt, {
+      ingredienteId: ingredienteTurno.id, cantidad: 4, unidad: 'oz', motivo: 'DANO',
+    });
+    assert.equal(merma.status, 201, merma.body?.error?.message);
+    assert.equal(Number((await ingredienteTurno.reload()).stockActualOz), 100 - 3 * 8 - 4);
+
+    const vouchers = [{ ventaId: ventaTarjeta.venta.id, referencia: 'QA-TURNO-001', monto: 75 }];
+    const cajaTurno = await CajaService.obtenerCajaActual(sucursal.id, false);
+    assert.equal(cajaTurno.montoEsperadoEfectivo, 365);
+    assert.equal(cajaTurno.totalTarjetaNeto, 75);
+    assert.equal(cajaTurno.totalGeneralEsperado, 440);
+    const cierre = await api('POST', '/caja/cerrar', cajero2.jwt, { cajaId, montoContadoEfectivo: 365, vouchers });
+    assert.equal(cierre.status, 200, cierre.body?.error?.message);
+    assert.equal(cierre.body.data.diferencia, 0);
+    assert.equal(cierre.body.data.diferenciaGeneral, 0);
+  });
+
   it('bloquea una caja del día anterior y el cajero la cierra sin supervisor con nuevo inicio de sesión', async () => {
     assert.equal((await api('POST', '/caja/abrir', null, { montoInicial: 200 })).status, 401);
     const apertura = await api('POST', '/caja/abrir', cajero.jwt, { montoInicial: 200 });

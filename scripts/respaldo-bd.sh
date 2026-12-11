@@ -10,7 +10,7 @@ BASE="${1:-$(docker exec "$CONTENEDOR" sh -c 'echo "$POSTGRES_DB"')}"
 FECHA=$(date +%Y%m%d_%H%M%S)
 mkdir -p backups
 ARCHIVO="backups/${BASE}_${FECHA}.dump"
-MSYS_NO_PATHCONV=1 docker exec "$CONTENEDOR" sh -c "pg_dump -U \"\$POSTGRES_USER\" -d \"$BASE\" -Fc" > "$ARCHIVO"
+MSYS_NO_PATHCONV=1 docker exec "$CONTENEDOR" sh -c 'pg_dump -U "$POSTGRES_USER" -d "$1" -Fc' sh "$BASE" > "$ARCHIVO"
 if [ ! -s "$ARCHIVO" ]; then
   echo "❌ El respaldo quedó vacío: $ARCHIVO"
   exit 1

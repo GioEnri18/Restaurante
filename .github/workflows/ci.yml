@@ -103,6 +103,13 @@ jobs:
           kill $SERVER_PID || true
           exit $TEST_EXIT
 
+      - name: Restaurar y verificar una copia del turno de QA
+        env:
+          PG_CONTAINER: pos-ci-postgres
+        run: |
+          docker exec "$PG_CONTAINER" pg_dump -U pos_ci_user -Fc pos_restaurante_test > "$RUNNER_TEMP/turno-qa.dump"
+          sh scripts/verificar-restauracion.sh "$RUNNER_TEMP/turno-qa.dump" pos_restaurante_test
+
   frontend:
     name: Frontend (React + TypeScript + Vite + Vitest)
     runs-on: ubuntu-latest
