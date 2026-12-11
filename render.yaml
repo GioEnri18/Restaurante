@@ -16,6 +16,7 @@ services:
     runtime: node
     region: oregon
     plan: free
+    autoDeployTrigger: checksPass
     rootDir: backend
     buildCommand: npm ci
     startCommand: npm start
