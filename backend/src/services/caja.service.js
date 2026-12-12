@@ -352,7 +352,7 @@ class CajaService {
         return withTransaction(async (tx) => {
             const sesion = await CajaSesion.findOne({
                 where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
-                lock: tx.LOCK.UPDATE,
+                lock: tx.LOCK.NO_KEY_UPDATE,
                 transaction: tx,
             });
             if (!sesion) {

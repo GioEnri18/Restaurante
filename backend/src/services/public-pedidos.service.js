@@ -2,7 +2,6 @@ const { createHash, randomBytes } = require('node:crypto');
 const { Op, col, fn, where } = require('sequelize');
 const { ACCIONES_AUDITORIA } = require('../config/constants');
 const { getPgErrorCode, withTransaction } = require('../config/database');
-const { env } = require('../config/env');
 const { reservarFolioServicio } = require('../shared/services/folios-servicio.service');
 const {
   Categoria,
@@ -133,7 +132,7 @@ function obtenerMensajeCierrePublico(estado) {
 function formatearSeguimientoPublico(pedido, sucursal) {
   const plain = typeof pedido.get === 'function' ? pedido.get({ plain: true }) : pedido;
   const primerNombre = String(plain.clienteNombreSnapshot || 'Cliente').trim().split(/\s+/)[0];
-  const { expiraEn } = calcularVencimientoTracking(plain, new Date(), env.DELIVERY_TRACKING_TTL_HORAS);
+  const { expiraEn } = calcularVencimientoTracking(plain, new Date());
   const origen = plain.origen || 'WEB';
   // Solo los pedidos creados desde WEB contienen observaciones/notas escritas por el propio cliente
   const esPedidoWeb = origen === 'WEB';

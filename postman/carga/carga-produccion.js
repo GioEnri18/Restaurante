@@ -17,7 +17,7 @@
  *   PROD_USER=admin PROD_PASSWORD=... node carga-produccion.js
  *
  * Variables opcionales:
- *   PROD_BASE_URL   (default: https://pos-restaurante-gt.vercel.app)
+ *   PROD_BASE_URL   (obligatoria: URL del entorno a probar; sin valor por defecto para no golpear producción por accidente)
  *   MAX_ERROR_RATE  (default: 0.05 -> 5%)
  *   MAX_P95_MS      (default: 3500)
  *   REQUEST_TIMEOUT_MS (default: 12000)
@@ -27,7 +27,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 
-const BASE_URL = (process.env.PROD_BASE_URL || 'https://pos-restaurante-gt.vercel.app').replace(/\/+$/, '');
+if (!process.env.PROD_BASE_URL?.trim()) {
+  console.error('Define PROD_BASE_URL con la URL del entorno a probar (no hay valor por defecto).');
+  process.exit(1);
+}
+const BASE_URL = process.env.PROD_BASE_URL.trim().replace(/\/+$/, '');
 const MAX_ERROR_RATE = Number(process.env.MAX_ERROR_RATE || 0.05);
 const MAX_P95_MS = Number(process.env.MAX_P95_MS || 3500);
 const REQUEST_TIMEOUT_MS = Number(process.env.REQUEST_TIMEOUT_MS || 12_000);

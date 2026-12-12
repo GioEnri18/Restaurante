@@ -83,6 +83,15 @@ services:
       MIGRATE_ON_START: "false"
       JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET de al menos 32 caracteres aleatorios en .env}
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-America/Guatemala}
+      # Cookie solo por HTTPS: ponla en "true" cuando haya un proxy TLS delante (VPS con dominio)
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      # Límites de intentos persistentes en PostgreSQL (sobreviven reinicios del contenedor)
+      RATE_LIMIT_STORE: ${RATE_LIMIT_STORE:-postgres}
+      # Módulos opcionales (mismos valores que render.yaml si quieres el sistema completo)
+      ENABLE_DELIVERY: ${ENABLE_DELIVERY:-false}
+      ENABLE_PUBLIC_ORDERS: ${ENABLE_PUBLIC_ORDERS:-false}
+      PUBLIC_ORDERS_CAPTCHA_PROVIDER: ${PUBLIC_ORDERS_CAPTCHA_PROVIDER:-none}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
     volumes:
       - platillos_media:/app/media/platillos
     # Sin `ports`: la API no es accesible desde fuera de la red de Docker
@@ -94,12 +103,17 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: /api/v1
+        VITE_ENABLE_DELIVERY: ${ENABLE_DELIVERY:-false}
+        VITE_ENABLE_PUBLIC_ORDERS: ${ENABLE_PUBLIC_ORDERS:-false}
+        VITE_TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
     container_name: pos_restaurante_web
     restart: unless-stopped
     depends_on:
       - backend
     ports:
-      - "${FRONTEND_PORT:-8080}:80"
+      # Por defecto solo en localhost: el proxy HTTPS del servidor (Caddy) publica los puertos 80/443.
+      # Para probar sin proxy en tu PC usa FRONTEND_PORT=8080 (todas las interfaces).
+      - "${FRONTEND_PORT:-127.0.0.1:8080}:80"
     volumes:
       - platillos_media:/srv/restaurante/media/platillos:ro
 

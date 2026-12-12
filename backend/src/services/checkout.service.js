@@ -176,9 +176,11 @@ class CheckoutService {
       // Bloqueo de la sesión de caja (mismo FOR UPDATE que cerrarCaja): si el cierre se está
       // ejecutando, la venta espera y luego ve la caja CERRADA; si la venta va primero, el
       // cierre espera y su arqueo incluye la venta. Ninguna venta queda fuera del cuadre.
+      // NO KEY UPDATE: sigue serializando ventas y cierre, pero no choca con el FOR KEY SHARE
+      // que PostgreSQL toma al validar claves foráneas hacia caja_sesiones (evita deadlocks).
       cajaAbierta = await CajaSesion.findOne({
         where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
-        lock: tx.LOCK.UPDATE,
+        lock: tx.LOCK.NO_KEY_UPDATE,
         transaction: tx,
       });
 

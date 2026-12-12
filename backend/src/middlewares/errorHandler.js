@@ -4,9 +4,23 @@ const { getPgErrorCode } = require('../config/database');
 const { env } = require('../config/env');
 const { AppError } = require('../shared/errors/AppError');
 const { logger } = require('../shared/logger');
+const BLOQUEO = [409, 'CONCURRENCY_CONFLICT', 'Recurso temporalmente bloqueado por otra operación concurrente. Reintenta.'];
+// Errores de body-parser (JSON malformado / cuerpo grande, son del cliente) y de bloqueo/timeout de PostgreSQL
+const ERRORES_SIMPLES = {
+    'entity.parse.failed': [400, 'INVALID_JSON', 'El cuerpo de la solicitud no es JSON válido'],
+    'entity.too.large': [413, 'PAYLOAD_TOO_LARGE', 'El cuerpo de la solicitud excede el tamaño permitido'],
+    '55P03': BLOQUEO,
+    '40P01': BLOQUEO,
+    '57014': [503, 'DB_TIMEOUT', 'Tiempo de espera excedido en base de datos'],
+};
 // Middleware centralizado de manejo de errores para Sequelize, Zod y reglas de negocio
 function errorHandler(err, _req, res, _next) {
     if (res.headersSent) {
+        return;
+    }
+    const simple = ERRORES_SIMPLES[err?.type] ?? ERRORES_SIMPLES[getPgErrorCode(err)];
+    if (simple) {
+        res.status(simple[0]).json({ ok: false, error: { code: simple[1], message: simple[2] } });
         return;
     }
     if (err instanceof AppError) {
@@ -63,27 +77,6 @@ function errorHandler(err, _req, res, _next) {
                 code: 'ORM_VALIDATION_ERROR',
                 message: 'Los datos no cumplen las restricciones del modelo',
                 details: err.errors.map((e) => ({ campo: e.path, mensaje: e.message })),
-            },
-        });
-        return;
-    }
-    const pgCode = getPgErrorCode(err);
-    if (pgCode === '55P03' || pgCode === '40P01') {
-        res.status(409).json({
-            ok: false,
-            error: {
-                code: 'CONCURRENCY_CONFLICT',
-                message: 'Recurso temporalmente bloqueado por otra operación concurrente. Reintenta.',
-            },
-        });
-        return;
-    }
-    if (pgCode === '57014') {
-        res.status(503).json({
-            ok: false,
-            error: {
-                code: 'DB_TIMEOUT',
-                message: 'Tiempo de espera excedido en base de datos',
             },
         });
         return;

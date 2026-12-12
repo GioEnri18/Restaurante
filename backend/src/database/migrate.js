@@ -53,10 +53,10 @@ async function runMigrations({ log = console } = {}) {
   const sequelize = crearConexionMigraciones();
   try {
     await sequelize.authenticate();
-    log.info('Esperando el bloqueo de migraciones (otra instancia podría estar migrando)...');
-    await sequelize.query('SELECT pg_advisory_lock(:id)', {
-      replacements: { id: MIGRATION_LOCK_ID },
-    });
+    const lock = { replacements: { id: MIGRATION_LOCK_ID } };
+    const [[{ ok }]] = await sequelize.query('SELECT pg_try_advisory_lock(:id) AS ok', lock);
+    if (!ok) log.info('Esperando el bloqueo de migraciones (otra instancia está migrando)...');
+    if (!ok) await sequelize.query('SELECT pg_advisory_lock(:id)', lock);
     try {
       return await aplicarPendientes(sequelize, migrationsDir, log);
     } finally {

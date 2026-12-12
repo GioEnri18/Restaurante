@@ -971,7 +971,7 @@ const MenuPublicoOrdenView: React.FC<{
             <ShoppingBag className="h-4 w-4" aria-hidden="true" />
             <span>Mi orden ({totalUnidades})</span>
             {totalGeneral > 0 && (
-              <span className="rounded-lg bg-white/20 px-2 py-0.5">{formatCurrency(totalGeneral)}</span>
+              <span className="rounded-lg bg-black/25 px-2 py-0.5">{formatCurrency(totalGeneral)}</span>
             )}
           </button>
         </div>
@@ -1085,7 +1085,7 @@ const MenuPublicoOrdenView: React.FC<{
               )}
             </div>
 
-            {/* Grid de platillos */}
+            <h2 className="sr-only">Menú</h2>
             {loading ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {[1, 2, 3, 4].map((i) => (
@@ -1123,7 +1123,7 @@ const MenuPublicoOrdenView: React.FC<{
                         <div className="p-4">
                           <div className="flex items-start justify-between gap-2">
                             <div>
-                              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
                                 {p.categoriaNombre}
                               </p>
                               <h3 className="text-base font-extrabold text-slate-900">{p.nombre}</h3>
@@ -1365,10 +1365,10 @@ const MenuPublicoOrdenView: React.FC<{
                 {tipoEntrega === 'DELIVERY' && menu && (
                   <div className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50/50 p-3">
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
+                      <label htmlFor="pedir-zona-entrega" className="mb-1 block text-xs font-bold text-slate-700">
                         Zona de entrega *
                       </label>
-                      <select
+                      <select id="pedir-zona-entrega"
                         value={zonaEntregaId}
                         onChange={(e) =>
                           setZonaEntregaId(e.target.value ? Number(e.target.value) : '')
@@ -1424,10 +1424,10 @@ const MenuPublicoOrdenView: React.FC<{
                 {/* Pago al recibir / recoger */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                    <label htmlFor="pedir-metodo-pago" className="mb-1 block text-xs font-bold text-slate-700">
                       ¿Cómo pagarás?
                     </label>
-                    <select
+                    <select id="pedir-metodo-pago"
                       value={metodoPagoEsperado}
                       onChange={(e) =>
                         setMetodoPagoEsperado(e.target.value as 'EFECTIVO' | 'TARJETA')

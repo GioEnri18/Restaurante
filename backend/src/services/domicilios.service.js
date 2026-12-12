@@ -151,7 +151,7 @@ async function facturarPedido(tx, user, pedido, comandaExistente, pago, clientMe
 async function cobrarFacturaPendiente(tx, user, pedido, metodoPago, montoRecibido, referenciaPago, cajaAbiertaBloqueada = null) {
   const cajaAbierta = cajaAbiertaBloqueada ?? await CajaSesion.findOne({
     where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA },
-    lock: tx.LOCK.UPDATE,
+    lock: tx.LOCK.NO_KEY_UPDATE,
     transaction: tx,
   });
   if (!cajaAbierta) throw new BadRequestError('Abre una sesión de caja antes de liquidar el pedido.');
@@ -786,7 +786,7 @@ class DomiciliosService {
         // El prepago respeta el orden caja -> correlativo -> ingredientes del checkout.
         if (input.modalidadPago === ModalidadPagoDomicilio.PREPAGADO) {
           const caja = await CajaSesion.findOne({
-            where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA }, lock: tx.LOCK.UPDATE, transaction: tx,
+            where: { sucursalId: user.sucursalId, estado: EstadoCaja.ABIERTA }, lock: tx.LOCK.NO_KEY_UPDATE, transaction: tx,
           });
           if (!caja) throw new BadRequestError('Abre una sesión de caja antes de cobrar el pedido.');
           exigirTurnoVigente(caja);

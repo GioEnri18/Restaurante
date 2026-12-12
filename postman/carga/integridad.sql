@@ -1,8 +1,13 @@
 -- Verificaciones de integridad tras la carga concurrente (cada fila debe decir OK). Revisa la última caja.
+-- Las filas "menú BX" e "Inventario nuevo (INV-)" dependen de los datos que crea postman/carga/preparar.js.
 WITH
 v AS (SELECT count(*) total, count(*) FILTER (WHERE estado='COMPLETADA') completadas,
              count(*) FILTER (WHERE estado='ANULADA') anuladas FROM ventas),
-f AS (SELECT count(*) total, count(DISTINCT numero) distintos, min(numero) mn, max(numero) mx FROM facturas),
+f AS (SELECT count(*) total FROM facturas),
+-- Desde 20261210000000_folios_por_servicio cada serie (SAL/LLV/DOM…) tiene su propio correlativo.
+-- Las facturas DOM reutilizan el número del pedido, así que los pedidos sin factura dejan huecos por diseño.
+series AS (SELECT serie, count(*) total, count(DISTINCT numero) distintos, min(numero) mn, max(numero) mx
+           FROM facturas GROUP BY serie),
 caja AS (
   SELECT cs.id,
          cs.total_ventas_efectivo AS acumulado,
@@ -19,14 +24,17 @@ kardex AS (
          (SELECT m.stock_nuevo_oz FROM inventario_movimientos m WHERE m.ingrediente_id = i.id ORDER BY m.id DESC LIMIT 1) AS ultimo
   FROM ingredientes i
 )
-SELECT 'Ventas = facturas = comandas' AS verificacion,
-       CASE WHEN v.total = f.total AND f.total = (SELECT count(*) FROM comandas) THEN 'OK' ELSE 'FALLA' END AS resultado,
-       format('ventas %s (completadas %s, anuladas %s) | facturas %s | comandas %s', v.total, v.completadas, v.anuladas, f.total, (SELECT count(*) FROM comandas)) AS detalle
+SELECT 'Ventas = facturas, y cada venta tiene su comanda' AS verificacion,
+       -- Las comandas de pedidos en NUEVO aún no tienen venta: solo se cuentan las ligadas a una venta
+       CASE WHEN v.total = f.total AND f.total = (SELECT count(DISTINCT venta_id) FROM comandas WHERE venta_id IS NOT NULL)
+            THEN 'OK' ELSE 'FALLA' END AS resultado,
+       format('ventas %s (completadas %s, anuladas %s) | facturas %s | comandas con venta %s', v.total, v.completadas, v.anuladas, f.total,
+         (SELECT count(DISTINCT venta_id) FROM comandas WHERE venta_id IS NOT NULL)) AS detalle
 FROM v, f
 UNION ALL
-SELECT 'Correlativos de factura sin huecos ni duplicados',
-       CASE WHEN f.distintos = f.total AND f.mx - f.mn + 1 = f.total THEN 'OK' ELSE 'FALLA' END,
-       format('del %s al %s, %s facturas', f.mn, f.mx, f.total) FROM f
+SELECT 'Correlativos por serie sin duplicados (y sin huecos salvo DOM)',
+       CASE WHEN COALESCE(bool_and(distintos = total AND (serie = 'DOM' OR mx - mn + 1 = total)), true) THEN 'OK' ELSE 'FALLA' END,
+       COALESCE(string_agg(format('%s: %s–%s (%s)', serie, mn, mx, total), ' | ' ORDER BY serie), 'sin facturas') FROM series
 UNION ALL
 SELECT 'Claves de idempotencia únicas',
        CASE WHEN count(*) = count(DISTINCT idempotency_key) THEN 'OK' ELSE 'FALLA' END,
@@ -48,9 +56,12 @@ FROM (SELECT fa.id,
              (SELECT count(*) FROM caja_movimientos m WHERE m.venta_id = fa.venta_id AND m.tipo='EGRESO_ANULACION') n
       FROM facturas fa JOIN ventas v ON v.id = fa.venta_id WHERE fa.estado = 'ANULADA') x
 UNION ALL
-SELECT 'Sin stock negativo',
-       CASE WHEN count(*) FILTER (WHERE stock_actual_oz < 0) = 0 THEN 'OK' ELSE 'FALLA' END,
-       format('mínimo %s oz', min(stock_actual_oz)) FROM ingredientes
+SELECT 'Stock negativo solo con evento STOCK_NEGATIVO_GENERADO (INVENTARIO_PERMITIR_STOCK_NEGATIVO)',
+       CASE WHEN count(*) FILTER (WHERE i.stock_actual_oz < 0 AND NOT EXISTS (
+              SELECT 1 FROM auditoria_logs a WHERE a.accion = 'STOCK_NEGATIVO_GENERADO'
+                AND a.entidad = 'Ingrediente' AND a.entidad_id = i.id::text)) = 0 THEN 'OK' ELSE 'FALLA' END,
+       format('%s en negativo, mínimo %s oz', count(*) FILTER (WHERE i.stock_actual_oz < 0), min(i.stock_actual_oz))
+FROM ingredientes i
 UNION ALL
 SELECT 'Kardex: stock actual = saldo del último movimiento',
        CASE WHEN bool_and(ultimo IS NULL OR stock_actual_oz = ultimo) THEN 'OK' ELSE 'FALLA' END,
@@ -75,18 +86,14 @@ SELECT 'Inventario nuevo con código único',
        string_agg(codigo || ' ' || nombre, ', ' ORDER BY codigo)
 FROM ingredientes WHERE codigo LIKE 'INV-%'
 UNION ALL
-SELECT 'Caja: apertura y cierre autorizados por un supervisor distinto del cajero',
-       CASE WHEN cs.estado = 'CERRADA' AND cs.diferencia = 0
-             AND cs.usuario_autoriza_apertura_id IS NOT NULL AND cs.usuario_autoriza_cierre_id IS NOT NULL
-             AND cs.usuario_autoriza_apertura_id <> cs.usuario_apertura_id
-             AND cs.usuario_autoriza_cierre_id <> cs.usuario_cierre_id
-            THEN 'OK' ELSE 'FALLA' END,
-       format('abrió %s (autorizó %s) | cerró %s (autorizó %s) | diferencia Q%s',
+SELECT 'Caja: la última sesión cerrada cuadra (diferencia 0) y registra quién cerró',
+       -- El supervisor de apertura/cierre se retiró en 3b839b4; el cierre exige cuadre exacto (caja.service.js)
+       CASE WHEN cs.id IS NULL OR (cs.diferencia = 0 AND cs.usuario_cierre_id IS NOT NULL) THEN 'OK' ELSE 'FALLA' END,
+       format('sesión %s | abrió %s | cerró %s | diferencia Q%s', cs.id,
          (SELECT username FROM usuarios WHERE id = cs.usuario_apertura_id),
-         (SELECT username FROM usuarios WHERE id = cs.usuario_autoriza_apertura_id),
-         (SELECT username FROM usuarios WHERE id = cs.usuario_cierre_id),
-         (SELECT username FROM usuarios WHERE id = cs.usuario_autoriza_cierre_id), cs.diferencia)
-FROM caja_sesiones cs WHERE cs.id = (SELECT max(id) FROM caja_sesiones)
+         (SELECT username FROM usuarios WHERE id = cs.usuario_cierre_id), cs.diferencia)
+FROM (SELECT 1) uno
+LEFT JOIN caja_sesiones cs ON cs.id = (SELECT max(id) FROM caja_sesiones WHERE estado = 'CERRADA')
 UNION ALL
 SELECT 'Ninguna venta COMPLETADA sin fecha de cobro (cobrado_en)',
        CASE WHEN count(*) FILTER (WHERE estado = 'COMPLETADA' AND cobrado_en IS NULL) = 0 THEN 'OK' ELSE 'FALLA' END,

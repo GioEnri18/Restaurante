@@ -99,10 +99,16 @@ Sistema de Punto de Venta (POS) diseñado para restaurantes en Guatemala, con co
 ## Ejecución en Desarrollo Local
 
 ```bash
+# 0. Variables: .env en la raíz (POSTGRES_USER/PASSWORD/DB) y backend/.env a partir de la plantilla.
+#    En backend/.env pon en DATABASE_URL el mismo usuario, contraseña y base del .env raíz,
+#    un JWT_SECRET aleatorio (openssl rand -hex 32) y, si quieres, SEED_*_PASSWORD propias
+#    (sin ellas el seed de desarrollo usa contraseñas de demostración conocidas).
+cp backend/.env.example backend/.env
+
 # 1. Levantar PostgreSQL 16
 docker compose up -d
 
-# 2. Instalar dependencias
+# 2. Instalar dependencias exactamente como en el lockfile (npm ci: no modifica package-lock.json)
 npm run backend:install
 npm run frontend:install
 
