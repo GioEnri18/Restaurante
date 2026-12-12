@@ -1,0 +1,11 @@
+# Caddy: HTTPS automático (Let's Encrypt) delante del nginx del stack Docker.
+# Cambia pos.tudominio.com por tu dominio; su registro DNS A debe apuntar a la IP del VPS.
+pos.tudominio.com {
+	# Fotos de platillos de hasta 5 MB
+	request_body {
+		max_size 6MB
+	}
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	# Caddy reemplaza el X-Forwarded-For que mande el cliente por su IP real (no se puede falsificar)
+	reverse_proxy 127.0.0.1:8080
+}
